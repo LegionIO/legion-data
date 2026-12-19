@@ -30,7 +30,7 @@ RSpec.describe Legion::Data::Encryption::KeyProvider do
       require 'legion/data/encryption/sequel_plugin'
 
       secret = 'a' * (Legion::Settings[:crypt][:cluster_length] * 2)
-      Legion::Crypt.set_cluster_secret(secret, false)
+      Legion::Crypt.set_cluster_secret(value: secret, push_to_vault: false)
       db = Sequel.sqlite(ARGV.fetch(0))
       begin
         Sequel::Migrator.run(db, File.expand_path('lib/legion/data/migrations'), target: 3)
