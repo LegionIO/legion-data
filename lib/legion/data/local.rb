@@ -147,7 +147,15 @@ module Legion
           return unless File.directory?(path)
 
           table = :"schema_migrations_#{name}"
-          ::Sequel::TimestampMigrator.new(@connection, path, table: table).run
+          # TimestampMigrator chooses pending files during construction. Acquire
+          # SQLite's writer reservation before that read, including on late
+          # registrations, so two agents cannot plan the same schema change.
+          # Check the open handle because Sequel also accepts string booleans.
+          @connection.synchronize do |sqlite|
+            @connection.transaction(mode: sqlite.readonly? ? :deferred : :immediate) do
+              ::Sequel::TimestampMigrator.new(@connection, path, table: table).run
+            end
+          end
         rescue StandardError, LoadError => e
           handle_exception(e, level: :error, handled: false, operation: :local_migration, name: name, path: path)
           raise

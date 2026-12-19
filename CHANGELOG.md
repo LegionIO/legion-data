@@ -1,5 +1,13 @@
 # Legion::Data Changelog
 
+## [1.11.10] - 2026-12-18
+
+### Fixed
+- Serialize local SQLite migration discovery and execution across agents. A second
+  process rechecks applied versions after the first writer commits, including when
+  Apollo or GAIA registers its schema after local startup. The lock mode follows
+  the open SQLite connection, including when settings use string booleans.
+
 ## [1.11.9] - 2026-11-11
 
 ### Fixed

@@ -209,6 +209,12 @@ When Sequel cannot infer names from the schema, models must be explicit with `:c
 
 ### Local Database (Agentic Cognitive State)
 
+When multiple agents open the same writable local database, migration registration
+acquires an immediate SQLite transaction before Sequel reads the applied versions.
+The next writer sees committed schema changes. Read-only connections check
+applied versions without reserving a write lock. The existing lock timeout and
+`data.local.migrations.auto_migrate` setting still apply.
+
 Extensions register their own migration directories and create models bound to the local connection:
 
 ```ruby

@@ -140,6 +140,59 @@ RSpec.describe Legion::Data::Local do
       expect(described_class.connection.table_exists?(:local_test_table)).to be true
     end
 
+    it 'checks the applied versions after another SQLite writer finishes the same upgrade' do
+      readonly = Legion::Settings[:data][:readonly]
+      Legion::Settings[:data][:readonly] = 'false'
+      Legion::Data::Local.setup(database: test_db)
+      Legion::Data::Local.register_migrations(name: :test, path: migrations_dir)
+      File.write(File.join(migrations_dir, '20261218000002_add_revision.rb'),
+                 'Sequel.migration { change { add_column :local_test_table, :revision, Integer } }')
+
+      waiting = Queue.new
+      worker = nil
+      Sequel.sqlite(resolved_db) do |first|
+        first.transaction(mode: :immediate) do
+          worker = Thread.new do
+            Legion::Data::Local.connection.synchronize do |sqlite|
+              sqlite.busy_handler do |attempt|
+                waiting << true if attempt.zero?
+                sleep 0.001
+                attempt < 3000
+              end
+              Legion::Data::Local.register_migrations(name: :test, path: migrations_dir)
+            end
+          end
+          expect(waiting.pop(timeout: 5)).to be(true)
+          Sequel::TimestampMigrator.new(first, migrations_dir, table: :schema_migrations_test).run
+        end
+        worker.value
+        expect(first.schema(:local_test_table).map(&:first)).to include(:revision)
+        expect(first[:schema_migrations_test].count).to eq(2)
+      end
+      expect(Legion::Data::Local.connected?).to be(true)
+    ensure
+      Legion::Settings[:data][:readonly] = readonly
+      worker&.join
+    end
+
+    it 'reopens a fully migrated read-only database without reserving a write lock' do
+      readonly = Legion::Settings[:data][:readonly]
+      Legion::Data::Local.register_migrations(name: :test, path: migrations_dir)
+      Legion::Data::Local.setup(database: test_db)
+      Legion::Data::Local.shutdown
+
+      Legion::Settings[:data][:readonly] = true
+      Sequel.sqlite(resolved_db) do |writer|
+        writer.transaction(mode: :immediate) do
+          Legion::Data::Local.setup(database: test_db)
+          expect(Legion::Data::Local.connection.synchronize(&:readonly?)).to be(true)
+          expect(Legion::Data::Local.connection[:schema_migrations_test].count).to eq(1)
+        end
+      end
+    ensure
+      Legion::Settings[:data][:readonly] = readonly
+    end
+
     it 'honors disabled migrations and a later live permission change' do
       Legion::Settings[:data][:local][:migrations][:auto_migrate] = false
       described_class.register_migrations(name: :test, path: migrations_dir)
