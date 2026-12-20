@@ -56,6 +56,33 @@ RSpec.describe Legion::Data::Extract do
   end
 
   describe '.extract with builtin handlers' do
+    it 'propagates programming errors with their original context' do
+      allow(Legion::Data::Extract::TypeDetector).to receive(:detect).and_raise(NameError, 'missing detector constant')
+      expect { described_class.extract('document.pdf') }.to raise_error(NameError, /missing detector constant/)
+    end
+
+    it 'retains the original error and timing when the detector cannot read a file' do
+      stub_const('Legion::Process', Module.new)
+      allow(Legion::Data::Extract::TypeDetector).to receive(:detect).and_raise(IOError, 'unreadable file')
+      result = described_class.extract('document.pdf')
+      expect(result).to include(success: false, error: 'unreadable file')
+      expect(result[:step_timings]).to contain_exactly(hash_including(name: 'detect_type', status: 'error', duration_ms: be >= 0))
+    end
+
+    it 'uses the Ruby monotonic clock with the daemon process class loaded' do
+      stub_const('Legion::Process', Module.new)
+      Tempfile.create(['clock', '.txt']) do |file|
+        file.write('Extract this text')
+        file.flush
+        result = described_class.extract(file.path)
+        expect(result).to include(success: true, text: 'Extract this text')
+        expect(result[:step_timings]).to include(hash_including(name: 'handler_extract', status: 'success', duration_ms: be >= 0))
+        rows = Legion::Data::Model::ExtractStepTiming.where(extract_id: result[:extract_id]).all
+        expect(rows.map(&:name)).to contain_exactly('detect_type', 'resolve_handler', 'check_availability', 'handler_extract')
+        expect(rows.map(&:status).uniq).to eq(['success'])
+      end
+    end
+
     it 'extracts a text file by path' do
       f = Tempfile.new(['test', '.txt'])
       f.write('integration test')

@@ -238,8 +238,12 @@ result[:step_timings] # per-step name, start_time, end_time, status, error, dura
 
 Supported formats: `.txt`, `.md`, `.csv`, `.json`, `.jsonl`, `.html`, `.xlsx`, `.docx`, `.pdf`, `.pptx`, `.vtt`
 
+The first extraction loads its handler without a prior call to `supported_types`.
 When migration 076 is present, Extract also persists the same per-step timing rows to `extract_step_timings`
 under the returned `extract_id`.
+
+During service shutdown a late database error still reaches its caller.
+The authentication failure handler skips lease reissue while shutdown is in progress.
 
 ### Task Persistence
 

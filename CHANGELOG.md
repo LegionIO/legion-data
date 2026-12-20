@@ -1,5 +1,11 @@
 # Legion::Data Changelog
 
+## [1.11.11] - 2026-12-19
+
+### Fixed
+- Use Ruby's monotonic clock for document extraction under the daemon and load the handler on the first extraction.
+- Keep late database errors visible without requesting replacement credentials during service shutdown.
+
 ## [1.11.10] - 2026-12-18
 
 ### Fixed

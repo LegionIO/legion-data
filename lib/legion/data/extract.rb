@@ -2,8 +2,9 @@
 
 require 'legion/logging/helper'
 require 'securerandom'
-require_relative 'extract/type_detector'
-require_relative 'extract/handlers/base'
+require 'sequel'
+require 'legion/data/extract/type_detector'
+require 'legion/data/extract/handlers/base'
 
 module Legion
   module Data
@@ -15,7 +16,7 @@ module Legion
           extract_id = SecureRandom.uuid
           timings = []
           detected_type = timed_step(:detect_type, timings) do
-            type == :auto ? TypeDetector.detect(source) : type&.to_sym
+            type == :auto ? Legion::Data::Extract::TypeDetector.detect(source) : type&.to_sym
           end
           unless detected_type
             result = { success: false, text: nil, error: :unknown_type, extract_id: extract_id,
@@ -24,7 +25,10 @@ module Legion
             return result
           end
 
-          handler = timed_step(:resolve_handler, timings) { Handlers::Base.for_type(detected_type) }
+          handler = timed_step(:resolve_handler, timings) do
+            load_all_handlers unless Legion::Data::Extract::Handlers::Base.for_type(detected_type)
+            Legion::Data::Extract::Handlers::Base.for_type(detected_type)
+          end
           unless handler
             result = { success: false, text: nil, error: :no_handler, type: detected_type, extract_id: extract_id,
                        step_timings: timings }
@@ -50,7 +54,7 @@ module Legion
             { success: false, text: nil, error: result[:error], type: detected_type,
               extract_id: extract_id, step_timings: timings }
           end.tap { persist_step_timings(extract_id, timings) }
-        rescue StandardError => e
+        rescue IOError, SystemCallError, EncodingError => e
           handle_exception(e, level: :error, handled: true, operation: :extract, type: detected_type)
           persist_step_timings(extract_id, timings) if extract_id
           { success: false, text: nil, error: e.message, type: detected_type, extract_id: extract_id,
@@ -59,24 +63,24 @@ module Legion
 
         def supported_types
           load_all_handlers
-          Handlers::Base.supported_types
+          Legion::Data::Extract::Handlers::Base.supported_types
         end
 
         def can_extract?(type)
           load_all_handlers
-          handler = Handlers::Base.for_type(type&.to_sym)
+          handler = Legion::Data::Extract::Handlers::Base.for_type(type&.to_sym)
           handler&.available? || false
         end
 
         def register_handler(type, klass)
-          Handlers::Base.instance_variable_set(:@registry,
-                                               Handlers::Base.registry.merge(type.to_sym => klass).freeze)
+          registry = Legion::Data::Extract::Handlers::Base.registry.merge(type.to_sym => klass).freeze
+          Legion::Data::Extract::Handlers::Base.instance_variable_set(:@registry, registry)
         end
 
         private
 
         def timed_step(name, timings)
-          monotonic_start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          monotonic_start = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
           start_time = Time.now.utc
           result = yield
           record_step_timing(timings, name: name, start_time: start_time, monotonic_start: monotonic_start,
@@ -90,7 +94,7 @@ module Legion
 
         def record_step_timing(timings, name:, start_time:, monotonic_start:, status:, error: nil)
           end_time = Time.now.utc
-          duration_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - monotonic_start) * 1000).round
+          duration_ms = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - monotonic_start) * 1000).round
           timings << {
             name:        name.to_s,
             start_time:  start_time,
@@ -110,7 +114,7 @@ module Legion
 
             Legion::Data::Model::ExtractStepTiming.create(timing.merge(extract_id: extract_id))
           end
-        rescue StandardError => e
+        rescue Sequel::Error => e
           handle_exception(e, level: :warn, handled: true, operation: :persist_extract_step_timings,
                             extract_id: extract_id)
         end

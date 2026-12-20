@@ -45,6 +45,14 @@ RSpec.describe Legion::Data::AuthFailureHandler do
   end
 
   describe '.handle' do
+    it 'does not request a new lease for a query that finishes during shutdown' do
+      expect(described_class).not_to receive(:request_reissue)
+      Legion::Settings.with_overlay(client: { shutting_down: true }) do
+        described_class.handle(Sequel::DatabaseError.new('permission denied for table apollo_entries'))
+      end
+      expect(described_class.on_cooldown?).to be(false)
+    end
+
     it 'calls request_reissue for auth failures' do
       error = StandardError.new('FATAL: role "v-legionio-node-xyz" does not exist')
       expect(described_class).to receive(:request_reissue).with(error)

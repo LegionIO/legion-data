@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/settings'
 
 module Legion
   module Data
@@ -41,6 +42,7 @@ module Legion
         end
 
         def handle(error)
+          return if Legion::Settings[:client][:shutting_down]
           return unless auth_failure?(error)
           return if on_cooldown?
 
