@@ -22,11 +22,7 @@ RSpec.describe Legion::Data::Local do
   end
 
   after(:each) do
-    begin
-      described_class.shutdown
-    rescue StandardError
-      nil
-    end
+    described_class.shutdown
     FileUtils.rm_f(resolved_db)
     FileUtils.rm_f(test_db) # cleanup any stale relative path files
   end
@@ -47,6 +43,21 @@ RSpec.describe Legion::Data::Local do
       conn1 = described_class.connection
       described_class.setup(database: test_db)
       expect(described_class.connection).to equal(conn1)
+    end
+
+    it 'uses live query logging and the local timeout when the shared timeout is unset' do
+      Legion::Settings.with_overlay(data: { log: true, timeout: nil, sql_log_level: 'info', local: { timeout: 847, log_warn_duration: 0.25 } }) do
+        described_class.setup(database: test_db)
+        expect(described_class.connection.opts).to include(timeout: 847, sql_log_level: :info, log_warn_duration: 0.25)
+        expect(described_class.connection.loggers.first.tagged).to equal(described_class.log)
+      end
+    end
+
+    it 'honors a shared zero timeout on the local connection' do
+      Legion::Settings.with_overlay(data: { timeout: 0 }) do
+        described_class.setup(database: test_db)
+        expect(described_class.connection.opts[:timeout]).to eq(0)
+      end
     end
 
     it 'initializes connection-specific settings on every pooled connection' do
@@ -113,6 +124,46 @@ RSpec.describe Legion::Data::Local do
     end
   end
 
+  it 'keeps model scopes and writes isolated across local databases without rebinding the class' do
+    described_class.setup(database: test_db)
+    original = described_class.connection
+    Sequel.sqlite do |other|
+      [original, other].each do |database|
+        database.create_table(:test_items) do
+          primary_key :id
+          String :name
+          TrueClass :active, default: true
+        end
+      end
+      other.add_column(:test_items, :detail, Integer)
+      require 'fixtures/local/test_item'
+      model = Legion::Data::Model::Local::TestItem
+      first = model.on(database: original)
+      second = model.on(database: other)
+      expect(first.model).to equal(model)
+      expect(second.model).to equal(model)
+      expect(first.columns).not_to include(:detail)
+      expect(second.columns).to include(:detail)
+
+      [first, second].each_with_index.map do |items, index|
+        Thread.new { items.insert(id: 1, name: "value-#{index}") }
+      end.each(&:value)
+      expect(first.active.first).to eq(id: 1, name: 'value-0', active: true)
+      expect(second.active.first).to eq(id: 1, name: 'value-1', active: true, detail: nil)
+      other.transaction(rollback: :always) do
+        second.where(id: 1).update(active: false)
+        expect(second.active).to be_empty
+        expect(first.active.count).to eq(1)
+      end
+      second.insert_conflict(target: :id, update: { detail: 7 }).insert(id: 1)
+      expect(second.active.get(:detail)).to eq(7)
+      expect(first.where(id: 1).delete).to eq(1)
+      expect(second.active.count).to eq(1)
+      expect(model.db).to equal(original)
+      expect { model.on(database: nil) }.to raise_error(ArgumentError, /SQLite/)
+    end
+  end
+
   describe 'migration registration and execution' do
     let(:migrations_dir) { File.join(__dir__, 'local', 'test_migrations') }
 
@@ -167,7 +218,8 @@ RSpec.describe Legion::Data::Local do
         end
         worker.value
         expect(first.schema(:local_test_table).map(&:first)).to include(:revision)
-        expect(first[:schema_migrations_test].count).to eq(2)
+        applied = Sequel::TimestampMigrator.new(first, migrations_dir, table: :schema_migrations_test).applied_migrations
+        expect(applied).to eq(%w[20260316000001_create_test_table.rb 20261218000002_add_revision.rb])
       end
       expect(Legion::Data::Local.connected?).to be(true)
     ensure
@@ -186,7 +238,8 @@ RSpec.describe Legion::Data::Local do
         writer.transaction(mode: :immediate) do
           Legion::Data::Local.setup(database: test_db)
           expect(Legion::Data::Local.connection.synchronize(&:readonly?)).to be(true)
-          expect(Legion::Data::Local.connection[:schema_migrations_test].count).to eq(1)
+          migrator = Sequel::TimestampMigrator.new(Legion::Data::Local.connection, migrations_dir, table: :schema_migrations_test)
+          expect(migrator.applied_migrations).to eq(%w[20260316000001_create_test_table.rb])
         end
       end
     ensure
@@ -216,7 +269,7 @@ RSpec.describe Legion::Data::Local do
       File.write(broken_migration, 'Sequel.migration { change { add_column :local_test_table, :recovered, Integer } }')
       described_class.setup(database: test_db)
       expect(described_class.connected?).to be(true)
-      expect(described_class.connection[:local_test_table].columns).to include(:recovered)
+      expect(described_class.connection.schema(:local_test_table).map(&:first)).to include(:recovered)
     end
 
     it 'propagates migrations registered after startup and clears readiness on failure' do

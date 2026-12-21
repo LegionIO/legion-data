@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version**: 1.11.6 | **Ruby**: >= 3.4 | **License**: Apache-2.0
+**Version** 1.11.12 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -117,7 +117,6 @@ Legion::Data (singleton module)
 ├── Local               # Parallel local SQLite for agentic cognitive state
 │   ├── .setup          # Lazy init — creates legionio_local.db on first access
 │   ├── .connection     # Sequel::SQLite::Database handle
-│   ├── .model(:table)  # Create Sequel::Model bound to local connection
 │   ├── .register_migrations(name:, path:)  # Extensions add their own migration dirs
 │   ├── .stats          # Local SQLite metrics (PRAGMAs, file size, registered migrations)
 │   └── .shutdown       # Close local connection
@@ -215,16 +214,33 @@ The next writer sees committed schema changes. Read-only connections check
 applied versions without reserving a write lock. The existing lock timeout and
 `data.local.migrations.auto_migrate` setting still apply.
 
-Extensions register their own migration directories and create models bound to the local connection:
+Each extension owns its local migrations and named models. Load the model file
+after the local connection is ready and the extension's schema has been applied.
 
 ```ruby
-# Register extension migrations (called during extension setup)
-Legion::Data::Local.register_migrations(name: :memory, path: '/path/to/migrations')
+require 'legion/data/local'
+Legion::Data::Local.register_migrations(name: :notes, path: '/path/to/migrations')
 
-# Create a model class bound to the local DB
-MyMemoryTrace = Legion::Data::Local.model(:memory_traces)
-MyMemoryTrace.all  # queries legionio_local.db, never the shared DB
+# In the extension's model file, after the notes migration has run
+class Legion::Data::Model::Local::Note < Sequel::Model(Legion::Data::Local.connection).Model(:notes)
+  include Legion::Logging::Helper
+  extend Legion::Data::Model::Local
+end
+
+database = Legion::Data::Local.connection
+notes = Legion::Data::Model::Local::Note.on(database: database)
+database.transaction do
+  id = notes.insert(text: 'First note')
+  notes.where(id: id).update(text: 'Revised note')
+  notes.where(id: id).first # => a Hash
+end
 ```
+
+Use `.on(database:)` for each local store, including after a restart. It keeps
+the named model's table and dataset methods on that SQLite handle. Reads return
+hashes so a row cannot later save through the model's original connection.
+Use `insert`, `insert_conflict`, `update`, and `delete` on the scoped relation.
+The shared models load automatically during `Legion::Data.setup`.
 
 ### Text Extraction
 
@@ -239,11 +255,16 @@ result[:step_timings] # per-step name, start_time, end_time, status, error, dura
 Supported formats: `.txt`, `.md`, `.csv`, `.json`, `.jsonl`, `.html`, `.xlsx`, `.docx`, `.pdf`, `.pptx`, `.vtt`
 
 The first extraction loads its handler without a prior call to `supported_types`.
+Use `Legion::Data::Extract.can_extract?(type: :text)` to check availability
+and `Legion::Data::Extract.register_handler(type: :custom, klass: handler)`
+to register a handler. An explicit registration takes precedence over a built-in.
 When migration 076 is present, Extract also persists the same per-step timing rows to `extract_step_timings`
 under the returned `extract_id`.
 
 During service shutdown a late database error still reaches its caller.
 The authentication failure handler skips lease reissue while shutdown is in progress.
+`data.auth_reissue_cooldown` controls the minimum number of seconds between
+reissue requests. Set it to zero to disable the interval.
 
 ### Task Persistence
 
@@ -370,7 +391,7 @@ All settings live under the `data` key. The adapter controls which options apply
 }
 ```
 
-SQLite lock waits use a Ruby busy handler that releases the GVL between retries, so other threads can finish transactions while a writer waits. `data.timeout` sets the wait limit in milliseconds for both databases; when unset, shared SQLite uses 5,000 ms and local SQLite uses 30,000 ms. Local connection-specific tuning is applied to every pooled connection. `PRAGMA busy_timeout` does not report the Ruby handler's deadline.
+SQLite lock waits use a Ruby busy handler that releases the GVL between retries, so other threads can finish transactions while a writer waits. `data.timeout` sets the wait limit in milliseconds for both databases. When unset, shared SQLite uses 5,000 ms and local SQLite uses `data.local.timeout`, which defaults to 30,000 ms. Local connection-specific tuning is applied to every pooled connection. `PRAGMA busy_timeout` does not report the Ruby handler's deadline.
 
 ### MySQL
 
@@ -438,6 +459,7 @@ Defaults are registered when the library loads; runtime consumers read the curre
     "query_log": false,
     "log_warn_duration": 1,
     "sql_log_level": "debug",
+    "auth_reissue_cooldown": 30,
 
     "connection_validation": true,
     "connection_validation_timeout": 600,
@@ -469,6 +491,7 @@ Defaults are registered when the library loads; runtime consumers read the curre
     "local": {
       "enabled": true,
       "database": "legionio_local.db",
+      "timeout": 30000,
       "migrations": { "auto_migrate": true }
     },
     "cache": {
@@ -589,6 +612,12 @@ All new tables follow a column convention. Required fields are present on every 
 | Model | Table | Description |
 |-------|-------|-------------|
 | `Extension` | `extensions` | Installed LEX extensions |
+| `ExtensionRegistry` | `extensions_registry` | Extension metadata and usage counters |
+| `Tenant` | `tenants` | Tenant status and quota limits |
+| `ValueMetric` | `value_metrics` | Worker metrics |
+| `Memory::Trace` | `memory_traces` | Shared memory traces |
+| `Memory::Association` | `memory_associations` | Trace pairs, linked by `trace_id_a` and `trace_id_b` |
+| `AuditArchiveManifest` | `audit_archive_manifests` | Archive ranges, storage locations, and integrity metadata |
 | `Function` | `functions` | Available functions per extension (with embeddings) |
 | `Runner` | `runners` | Runner definitions (AMQP routing keys) |
 | `Node` | `nodes` | Cluster node registry |

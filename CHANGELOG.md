@@ -1,5 +1,16 @@
 # Legion::Data Changelog
 
+## [1.11.12] - 2026-12-21
+
+### Added
+- Register shared models for memory traces and their associations, extension registry entries, tenants, worker value metrics, and audit archive manifests.
+- Add `Legion::Data::Model::Local` for named models owned by local migrations. The model's `.on(database:)` scopes reads and writes to one SQLite handle without changing another store's connection.
+
+### Changed
+- Read the local SQLite timeout and credential reissue interval from `data.local.timeout` and `data.auth_reissue_cooldown`. Explicit `data.timeout` still takes precedence for both SQLite databases.
+- Use keyword arguments for extraction handler registration, availability checks, model loading (`model:` or `files:`), and internal authentication error handling. The document extraction entry point still accepts a positional source.
+- Load extraction handlers without a global trace hook, preserve explicit registrations, and report malformed JSON lines through Legion logging while retaining their text.
+
 ## [1.11.11] - 2026-12-19
 
 ### Fixed

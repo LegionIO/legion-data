@@ -8,6 +8,8 @@ require 'legion/data/extract/handlers/csv'
 require 'legion/data/extract/handlers/json'
 require 'legion/data/extract/handlers/jsonl'
 require 'tempfile'
+require 'open3'
+require 'rbconfig'
 
 RSpec.describe Legion::Data::Extract do
   describe '.extract' do
@@ -40,7 +42,7 @@ RSpec.describe Legion::Data::Extract do
 
   describe '.can_extract?' do
     it 'returns false for unregistered types' do
-      expect(described_class.can_extract?(:foobar)).to be false
+      expect(described_class.can_extract?(type: :foobar)).to be false
     end
   end
 
@@ -50,12 +52,23 @@ RSpec.describe Legion::Data::Extract do
         def self.type = :custom_test
         def self.extract(source) = { text: source.to_s, metadata: {} }
       end
-      described_class.register_handler(:custom_test, custom)
-      expect(described_class.can_extract?(:custom_test)).to be true
+      described_class.register_handler(type: :custom_test, klass: custom)
+      expect(described_class.can_extract?(type: :custom_test)).to be true
     end
   end
 
   describe '.extract with builtin handlers' do
+    it 'loads a handler on the first extraction, before any registry query' do
+      script = <<~RUBY
+        require 'legion/data'
+        require 'stringio'
+        result = Legion::Data::Extract.extract(StringIO.new('first extraction'), type: :text)
+        abort 'first extraction failed' unless result[:success] && result[:text] == 'first extraction'
+      RUBY
+      _output, errors, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', script)
+      expect(status.success?).to be(true), errors
+    end
+
     it 'propagates programming errors with their original context' do
       allow(Legion::Data::Extract::TypeDetector).to receive(:detect).and_raise(NameError, 'missing detector constant')
       expect { described_class.extract('document.pdf') }.to raise_error(NameError, /missing detector constant/)
@@ -97,18 +110,6 @@ RSpec.describe Legion::Data::Extract do
     ensure
       f&.close!
     end
-
-    # it 'persists per-step timing metadata when the timing table is available' do
-    #   f = Tempfile.new(['test', '.txt'])
-    #   f.write('timed extraction')
-    #   f.flush
-    #   result = described_class.extract(f.path)
-    #   rows = Legion::Data.connection[:extract_step_timings].where(extract_id: result[:extract_id]).all
-    #   expect(rows.map { |row| row[:name] }).to include('handler_extract')
-    #   expect(rows.all? { |row| row[:status] == 'success' }).to be true
-    # ensure
-    #   f&.close!
-    # end
 
     it 'extracts with explicit type override' do
       f = Tempfile.new(['test', '.unknown'])

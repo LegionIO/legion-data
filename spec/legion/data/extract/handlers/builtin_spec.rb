@@ -66,6 +66,10 @@ RSpec.describe 'Built-in Extract Handlers' do
   end
 
   describe Legion::Data::Extract::Handlers::Json do
+    it 'preserves a top-level null instead of turning it into an empty object' do
+      expect(described_class.extract(StringIO.new("null\n"))[:text]).to eq('null')
+    end
+
     it 'pretty-prints JSON' do
       f = Tempfile.new(['test', '.json'])
       f.write('{"key":"value"}')
@@ -79,6 +83,16 @@ RSpec.describe 'Built-in Extract Handlers' do
   end
 
   describe Legion::Data::Extract::Handlers::Jsonl do
+    it 'reports malformed lines while retaining their text and surrounding records' do
+      allow(described_class).to receive(:handle_exception)
+      result = described_class.extract(StringIO.new("{\"a\":1}\ninvalid\n{\"b\":2}"))
+      expect(result[:text]).to include('"a"', "\n---\ninvalid\n---\n", '"b"')
+      expect(result[:metadata][:lines]).to eq(3)
+      expect(described_class).to have_received(:handle_exception).with(
+        instance_of(Legion::JSON::ParseError), level: :warn, operation: :extract_jsonl_line, line: 2
+      )
+    end
+
     it 'extracts JSONL lines' do
       f = Tempfile.new(['test', '.jsonl'])
       f.write("{\"a\":1}\n{\"b\":2}")

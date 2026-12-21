@@ -11,7 +11,7 @@ require 'tempfile'
 RSpec.describe 'Optional Extract Handlers' do
   describe Legion::Data::Extract::Handlers::Pdf do
     it 'is registered for :pdf type' do
-      expect(Legion::Data::Extract::Handlers::Base.for_type(:pdf)).to eq(described_class)
+      expect(Legion::Data::Extract::Handlers::Base.for_type(type: :pdf)).to eq(described_class)
     end
 
     it 'declares pdf-reader gem dependency' do
@@ -21,7 +21,7 @@ RSpec.describe 'Optional Extract Handlers' do
 
   describe Legion::Data::Extract::Handlers::Docx do
     it 'is registered for :docx type' do
-      expect(Legion::Data::Extract::Handlers::Base.for_type(:docx)).to eq(described_class)
+      expect(Legion::Data::Extract::Handlers::Base.for_type(type: :docx)).to eq(described_class)
     end
 
     it 'declares docx gem dependency' do
@@ -31,7 +31,7 @@ RSpec.describe 'Optional Extract Handlers' do
 
   describe Legion::Data::Extract::Handlers::Pptx do
     it 'is registered for :pptx type' do
-      expect(Legion::Data::Extract::Handlers::Base.for_type(:pptx)).to eq(described_class)
+      expect(Legion::Data::Extract::Handlers::Base.for_type(type: :pptx)).to eq(described_class)
     end
 
     it 'declares rubyzip gem dependency' do
@@ -41,7 +41,7 @@ RSpec.describe 'Optional Extract Handlers' do
 
   describe Legion::Data::Extract::Handlers::Xlsx do
     it 'is registered for :xlsx type' do
-      expect(Legion::Data::Extract::Handlers::Base.for_type(:xlsx)).to eq(described_class)
+      expect(Legion::Data::Extract::Handlers::Base.for_type(type: :xlsx)).to eq(described_class)
     end
 
     it 'declares rubyXL gem dependency' do
@@ -51,7 +51,7 @@ RSpec.describe 'Optional Extract Handlers' do
 
   describe Legion::Data::Extract::Handlers::Html do
     it 'is registered for :html type' do
-      expect(Legion::Data::Extract::Handlers::Base.for_type(:html)).to eq(described_class)
+      expect(Legion::Data::Extract::Handlers::Base.for_type(type: :html)).to eq(described_class)
     end
 
     it 'declares nokogiri gem dependency' do

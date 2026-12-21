@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'legion/data/encryption/key_provider'
 require 'legion/data/encryption/cipher'
-require 'json'
+require 'legion/json'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
@@ -17,9 +17,9 @@ RSpec.describe Legion::Data::Encryption::KeyProvider do
   end
 
   it 'persists default-scope encrypted columns across processes with real Crypt and rejects an invalid key' do
-    script = <<~'RUBY'
+    script = <<~RUBY
       require 'bundler/setup'
-      require 'json'
+      require 'legion/json'
       require 'legion/logging'
       Legion::Logging.setup(log_file: File::NULL, level: 'fatal')
       require 'legion/settings'
@@ -60,10 +60,10 @@ RSpec.describe Legion::Data::Encryption::KeyProvider do
           model.encryption_key_provider.key_for
           false
         rescue Legion::Crypt::ClusterSecret::InitializationError => error
-          warn "Expected key initialization rejection: #{error.class}"
+          Legion::Data.handle_exception(error, level: :warn, operation: :invalid_cluster_secret)
           true
         end
-        puts JSON.generate(value: value, stored_plaintext: raw == value, invalid_key_rejected: rejected)
+        puts Legion::JSON.dump({ value: value, stored_plaintext: raw == value, invalid_key_rejected: rejected })
       ensure
         db.disconnect
       end
@@ -74,7 +74,7 @@ RSpec.describe Legion::Data::Encryption::KeyProvider do
       %w[write read].each do |operation|
         stdout, stderr, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', script, database, operation, chdir: root)
         expect(status.exitstatus).to eq(0), "#{stdout}\n#{stderr}"
-        expect(JSON.parse(stdout.lines.last, symbolize_names: true)).to eq(
+        expect(Legion::JSON.load(stdout.lines.last)).to eq(
           value: 'persisted secret', stored_plaintext: false, invalid_key_rejected: true
         )
       end

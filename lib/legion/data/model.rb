@@ -10,8 +10,9 @@ module Legion
 
         attr_reader :loaded_models
 
-        def models
+        def models(**)
           %w[extension function relationship chain task task_log runner node setting digital_worker
+             extension_registry memory/trace memory/association value_metric tenant audit_archive_manifest
              apollo_entry apollo_relation apollo_expertise apollo_access_log audit_log
              audit_record governance_event append_claim data_archive extract_step_timing
              identity/identity identity/principal identity/providers identity/group
@@ -27,21 +28,20 @@ module Legion
              llm/security_event llm/registry_event]
         end
 
-        def load
+        def load(**)
           log.info 'Loading Legion::Data::Models'
           @loaded_models ||= []
-          require_sequel_models(models)
+          require_sequel_models
           Legion::Settings[:data][:models][:loaded] = true
         end
 
-        def require_sequel_models(files = models)
-          # Dir["#{File.dirname(__FILE__)}models/*.rb"].each { |file| puts file }
-          files.each { |file| load_sequel_model(file) }
+        def require_sequel_models(files: models, **)
+          files.each { |file| load_sequel_model(model: file) }
         end
 
-        def load_sequel_model(model)
+        def load_sequel_model(model:, **)
           log.debug("Trying to load #{model}.rb")
-          require_relative "models/#{model}"
+          require "legion/data/models/#{model}"
           @loaded_models << model
           log.debug("Successfully loaded #{model}")
           model
