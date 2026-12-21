@@ -20,16 +20,16 @@ module Legion
         def setup(database: nil, **)
           return if @connected
 
-          db_file = database || Legion::Settings[:data][:local][:database]
-          unless File.absolute_path?(db_file)
-            base_dir = File.expand_path('~/.legionio')
-            FileUtils.mkdir_p(base_dir)
-            db_file = File.join(base_dir, db_file)
-          end
-          @db_path = db_file
-
           data = Legion::Settings[:data]
           local = data[:local]
+          db_file = database_path(database: database || local[:database])
+          @db_path = db_file
+
+          cache_size = local[:cache_size]
+          mmap_size = local[:mmap_size]
+          synchronous = local[:synchronous]
+          validate_pragmas!(cache_size: cache_size, mmap_size: mmap_size, synchronous: synchronous)
+
           sqlite_defaults = Legion::Data::Connection::ADAPTER_DEFAULTS[:sqlite]
           opts = { adapter: :sqlite, database: db_file }
           Legion::Data::Connection::ADAPTER_KEYS[:sqlite].each do |key|
@@ -38,7 +38,9 @@ module Legion
           opts[:timeout] = local[:timeout] if data[:timeout].nil?
           opts[:after_connect] = proc do |connection|
             Legion::Data::Connection.configure_sqlite_busy_handler(connection: connection, timeout: opts[:timeout])
-            connection.execute_batch('PRAGMA synchronous=NORMAL; PRAGMA cache_size=-20000; PRAGMA mmap_size=268435456')
+            connection.synchronous = synchronous
+            connection.cache_size = cache_size
+            connection.mmap_size = mmap_size
           end
 
           if local[:query_log]
@@ -56,7 +58,8 @@ module Legion
           @connection.run('PRAGMA journal_mode=WAL')
           run_migrations
           @connected = true
-          log.info "Legion::Data::Local connected to #{db_file} (WAL mode, #{opts[:timeout]}ms busy timeout, 20MB cache, 256MB mmap)"
+          log.info "Legion::Data::Local connected to #{db_file} (WAL mode, #{opts[:timeout]}ms busy timeout, " \
+                   "cache_size=#{cache_size} mmap_size=#{mmap_size} synchronous=#{synchronous})"
         rescue StandardError, LoadError => e
           shutdown
           handle_exception(e, level: :error, handled: false, operation: :local_setup, database: db_file)
@@ -92,7 +95,7 @@ module Legion
         def model(table_name)
           raise 'Legion::Data::Local not connected' unless connected?
 
-          ::Sequel::Model(connection[table_name])
+          ::Sequel::Model(connection).Model(table_name)
         end
 
         def stats(**)
@@ -136,6 +139,27 @@ module Legion
         end
 
         private
+
+        def database_path(database:, **)
+          return database if File.absolute_path?(database)
+
+          base_dir = File.expand_path('~/.legionio')
+          FileUtils.mkdir_p(base_dir)
+          File.join(base_dir, database)
+        end
+
+        def validate_pragmas!(cache_size:, mmap_size:, synchronous:, **)
+          unless cache_size.is_a?(Integer) && cache_size.between?(-(2**31), (2**31) - 1)
+            raise ArgumentError, 'data.local.cache_size must be a signed 32-bit integer'
+          end
+          unless mmap_size.is_a?(Integer) && mmap_size.between?(0, (2**63) - 1)
+            raise ArgumentError, 'data.local.mmap_size must be a non-negative 64-bit byte count'
+          end
+          return if synchronous.is_a?(String) && %w[OFF NORMAL FULL].include?(synchronous.upcase)
+          return if synchronous.is_a?(Integer) && synchronous.between?(0, 2)
+
+          raise ArgumentError, 'data.local.synchronous must be OFF, NORMAL, FULL, 0, 1, or 2'
+        end
 
         def run_migrations
           return unless Legion::Settings[:data][:local][:migrations][:auto_migrate]

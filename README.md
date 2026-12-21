@@ -393,6 +393,15 @@ All settings live under the `data` key. The adapter controls which options apply
 
 SQLite lock waits use a Ruby busy handler that releases the GVL between retries, so other threads can finish transactions while a writer waits. `data.timeout` sets the wait limit in milliseconds for both databases. When unset, shared SQLite uses 5,000 ms and local SQLite uses `data.local.timeout`, which defaults to 30,000 ms. Local connection-specific tuning is applied to every pooled connection. `PRAGMA busy_timeout` does not report the Ruby handler's deadline.
 
+Local SQLite keeps write-ahead logging (WAL) enabled. At setup it applies these
+settings to every connection in the local pool, including replacement connections.
+
+| Setting | Default | Accepted values |
+|---|---:|---|
+| `data.local.cache_size` | `-20000` | Signed 32-bit integer. Negative values specify KiB, positive values specify pages. |
+| `data.local.mmap_size` | `268435456` | Non-negative signed 64-bit byte count. Zero disables memory mapping. |
+| `data.local.synchronous` | `"NORMAL"` | `OFF`, `NORMAL`, `FULL` (case-insensitive) or the corresponding integers `0`, `1`, `2`. |
+
 ### MySQL
 
 ```json
@@ -492,6 +501,9 @@ Defaults are registered when the library loads; runtime consumers read the curre
       "enabled": true,
       "database": "legionio_local.db",
       "timeout": 30000,
+      "cache_size": -20000,
+      "mmap_size": 268435456,
+      "synchronous": "NORMAL",
       "migrations": { "auto_migrate": true }
     },
     "cache": {

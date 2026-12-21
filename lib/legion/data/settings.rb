@@ -109,11 +109,14 @@ module Legion
 
       def self.local
         {
-          enabled:    true,
-          database:   'legionio_local.db',
-          query_log:  false,
-          timeout:    30_000,
-          migrations: { auto_migrate: true }
+          enabled:     true,
+          database:    'legionio_local.db',
+          query_log:   false,
+          timeout:     30_000,
+          cache_size:  -20_000,
+          mmap_size:   268_435_456,
+          synchronous: 'NORMAL',
+          migrations:  { auto_migrate: true }
         }
       end
 

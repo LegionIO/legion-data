@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'fileutils'
+require 'tmpdir'
 
 RSpec.describe Legion::Data::Local do
   let(:test_db) { 'legionio_local_test.db' }
@@ -73,6 +74,48 @@ RSpec.describe Legion::Data::Local do
         expect(second).to eq(first)
       end
     end
+
+    it 'applies tuning to each disk handle, retains WAL, and picks up partial overrides on restart' do
+      Legion::Settings.with_overlay(data: { local: { cache_size: -512, mmap_size: 0, synchronous: 'full' } }) do
+        described_class.setup(database: test_db)
+      end
+      connection = described_class.connection
+      connection.synchronize do |first|
+        expect([first.cache_size, first.mmap_size, first.synchronous]).to eq([-512, 0, 2])
+        second = Thread.new do
+          %w[cache_size mmap_size synchronous].map { |pragma| connection.fetch("PRAGMA #{pragma}").single_value }
+        end
+        expect(second.value).to eq([-512, 0, 2])
+      end
+      expect(described_class.stats[:journal_mode]).to eq('wal')
+      described_class.shutdown
+      Legion::Settings.with_overlay(data: { local: { cache_size: 48 } }) do
+        described_class.setup(database: test_db)
+        described_class.connection.synchronize do |sqlite|
+          expect([sqlite.cache_size, sqlite.mmap_size, sqlite.synchronous]).to eq([48, 268_435_456, 1])
+        end
+      end
+    end
+
+    it 'honors explicit zero settings on an in-memory SQLite handle' do
+      Legion::Settings.with_overlay(data: { local: { cache_size: 0, mmap_size: 0, synchronous: 0 } }) do
+        described_class.setup(database: test_db)
+        Sequel.sqlite(after_connect: described_class.connection.opts.fetch(:after_connect)) do |memory|
+          memory.synchronize { |sqlite| expect([sqlite.cache_size, sqlite.synchronous]).to eq([0, 0]) }
+        end
+      end
+    end
+
+    it 'rejects invalid pragma values before opening SQLite' do
+      [[:cache_size, '1000'], [:cache_size, 2**31], [:mmap_size, -1], [:mmap_size, 2**63], [:mmap_size, 2.5],
+       [:synchronous, false], [:synchronous, 'NORMAL; SELECT 1'], [:synchronous, 3]].each do |key, value|
+        Legion::Settings.with_overlay(data: { local: { key => value } }) do
+          expect { described_class.setup(database: test_db) }.to raise_error(ArgumentError, /data\.local\.#{key}/)
+          expect(described_class.connected?).to be(false)
+          expect(File.exist?(resolved_db)).to be(false)
+        end
+      end
+    end
   end
 
   describe '.shutdown' do
@@ -121,6 +164,39 @@ RSpec.describe Legion::Data::Local do
 
     it 'raises when not connected' do
       expect { described_class.model(:anything) }.to raise_error(RuntimeError, /not connected/)
+    end
+
+    it 'keeps legacy model instances bound to their own local store after reconnect' do
+      shared = Sequel::Model.db
+      described_class.setup(database: test_db)
+      first = described_class.connection
+      first.create_table(:test_items) do
+        primary_key :id
+        String :name
+      end
+      original = described_class.model(:test_items)
+      record = original.create(name: 'first')
+      described_class.shutdown
+
+      Dir.mktmpdir('legacy-model-', File.dirname(resolved_db)) do |directory|
+        described_class.setup(database: File.join(directory, 'other.db'))
+        described_class.connection.create_table(:test_items) do
+          primary_key :id
+          String :name
+        end
+        current = described_class.model(:test_items)
+        current.insert(name: 'second')
+        record.update(name: 'first updated')
+        expect(original.db).to equal(first)
+        expect(original.first.name).to eq('first updated')
+        expect(current.db).to equal(described_class.connection)
+        expect(current.where(name: 'second').all.map(&:name)).to eq(['second'])
+        expect(Sequel::Model.db).to equal(shared)
+      ensure
+        described_class.shutdown
+      end
+    ensure
+      first&.disconnect
     end
   end
 

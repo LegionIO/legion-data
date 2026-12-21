@@ -7,6 +7,8 @@
 - Add `Legion::Data::Model::Local` for named models owned by local migrations. The model's `.on(database:)` scopes reads and writes to one SQLite handle without changing another store's connection.
 
 ### Changed
+- Configure local SQLite page cache, memory mapping and synchronization through `data.local.cache_size`, `data.local.mmap_size` and `data.local.synchronous`. Their defaults and WAL mode are unchanged.
+- Bind the existing local model constructor to its SQLite connection through Sequel so released callers can keep using model instances across store changes.
 - Read the local SQLite timeout and credential reissue interval from `data.local.timeout` and `data.auth_reissue_cooldown`. Explicit `data.timeout` still takes precedence for both SQLite databases.
 - Use keyword arguments for extraction handler registration, availability checks, model loading (`model:` or `files:`), and internal authentication error handling. The document extraction entry point still accepts a positional source.
 - Load extraction handlers without a global trace hook, preserve explicit registrations, and report malformed JSON lines through Legion logging while retaining their text.
