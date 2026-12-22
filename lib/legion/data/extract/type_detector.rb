@@ -27,22 +27,22 @@ module Legion
 
         module_function
 
-        def detect(source:, **)
-          return detect_from_path(path: source) if source.is_a?(String) && File.exist?(source)
-          return detect_from_io(io: source) if source.respond_to?(:path)
+        def detect(source)
+          return detect_from_path(source) if source.is_a?(String) && File.exist?(source)
+          return detect_from_io(source) if source.respond_to?(:path)
 
           nil
         end
 
-        def detect_from_path(path:, **)
+        def detect_from_path(path)
           ext = File.extname(path).downcase
           EXTENSION_MAP[ext]
         end
 
-        def detect_from_io(io:, **)
+        def detect_from_io(io)
           return nil unless io.respond_to?(:path) && io.path
 
-          detect_from_path(path: io.path)
+          detect_from_path(io.path)
         end
       end
     end

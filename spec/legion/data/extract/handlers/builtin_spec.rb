@@ -9,6 +9,14 @@ require 'legion/data/extract/handlers/jsonl'
 require 'tempfile'
 
 RSpec.describe 'Built-in Extract Handlers' do
+  it 'returns a failure result when a JSON or JSONL stream raises a non-IO error' do
+    stream = StringIO.new
+    allow(stream).to receive(:read).and_raise(RuntimeError, 'stream unavailable')
+    [Legion::Data::Extract::Handlers::Json, Legion::Data::Extract::Handlers::Jsonl].each do |handler|
+      expect(handler.extract(stream)).to eq(text: nil, error: 'stream unavailable')
+    end
+  end
+
   describe Legion::Data::Extract::Handlers::Text do
     it 'extracts text from a file' do
       f = Tempfile.new(['test', '.txt'])

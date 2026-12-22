@@ -35,11 +35,11 @@ module Legion
           Legion::Settings[:data][:models][:loaded] = true
         end
 
-        def require_sequel_models(files: models, **)
-          files.each { |file| load_sequel_model(model: file) }
+        def require_sequel_models(files = models)
+          files.each { |file| load_sequel_model(file) }
         end
 
-        def load_sequel_model(model:, **)
+        def load_sequel_model(model)
           log.debug("Trying to load #{model}.rb")
           require "legion/data/models/#{model}"
           @loaded_models << model

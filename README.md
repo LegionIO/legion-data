@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.12 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.13 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -255,16 +255,20 @@ result[:step_timings] # per-step name, start_time, end_time, status, error, dura
 Supported formats: `.txt`, `.md`, `.csv`, `.json`, `.jsonl`, `.html`, `.xlsx`, `.docx`, `.pdf`, `.pptx`, `.vtt`
 
 The first extraction loads its handler without a prior call to `supported_types`.
-Use `Legion::Data::Extract.can_extract?(type: :text)` to check availability
-and `Legion::Data::Extract.register_handler(type: :custom, klass: handler)`
-to register a handler. An explicit registration takes precedence over a built-in.
+Use `Legion::Data::Extract.can_extract?(:text)` to check availability and
+`Legion::Data::Extract.register_handler(:custom, handler)` to register a handler
+under a specific name. `Legion::Data::Extract::Handlers::Base.register(handler)`
+uses the handler's declared type. An explicit registration takes precedence over a built-in.
+If a handler raises a `StandardError`, extraction logs the exception and returns
+`success: false`, the error message, the extraction ID and step timings.
 When migration 076 is present, Extract also persists the same per-step timing rows to `extract_step_timings`
 under the returned `extract_id`.
 
 During service shutdown a late database error still reaches its caller.
 The authentication failure handler skips lease reissue while shutdown is in progress.
 `data.auth_reissue_cooldown` controls the minimum number of seconds between
-reissue requests. Set it to zero to disable the interval.
+reissue requests. Set it to zero to disable the interval. The existing
+`Legion::Data::AuthFailureHandler::REISSUE_COOLDOWN` constant remains 30 seconds.
 
 ### Task Persistence
 

@@ -1,5 +1,11 @@
 # Legion::Data Changelog
 
+## [1.11.13] - 2026-12-21
+
+### Fixed
+- Preserve positional calls for model loading, extraction, handler registration, type detection and authentication failure handling. Keep `REISSUE_COOLDOWN` available while honoring the configured interval.
+- Return the documented failure result and step timings when a custom handler raises. Support standalone extraction, indirect subclasses and explicit aliases.
+
 ## [1.11.12] - 2026-12-21
 
 ### Added
@@ -10,7 +16,6 @@
 - Configure local SQLite page cache, memory mapping and synchronization through `data.local.cache_size`, `data.local.mmap_size` and `data.local.synchronous`. Their defaults and WAL mode are unchanged.
 - Bind the existing local model constructor to its SQLite connection through Sequel so released callers can keep using model instances across store changes.
 - Read the local SQLite timeout and credential reissue interval from `data.local.timeout` and `data.auth_reissue_cooldown`. Explicit `data.timeout` still takes precedence for both SQLite databases.
-- Use keyword arguments for extraction handler registration, availability checks, model loading (`model:` or `files:`), and internal authentication error handling. The document extraction entry point still accepts a positional source.
 - Load extraction handlers without a global trace hook, preserve explicit registrations, and report malformed JSON lines through Legion logging while retaining their text.
 
 ## [1.11.11] - 2026-12-19

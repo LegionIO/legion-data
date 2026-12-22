@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/data/settings'
 require 'securerandom'
-require 'sequel'
 require 'legion/data/extract/type_detector'
 require 'legion/data/extract/handlers/base'
 
@@ -16,7 +16,7 @@ module Legion
           extract_id = SecureRandom.uuid
           timings = []
           detected_type = timed_step(name: :detect_type, timings: timings) do
-            type == :auto ? Legion::Data::Extract::TypeDetector.detect(source: source) : type&.to_sym
+            type == :auto ? Legion::Data::Extract::TypeDetector.detect(source) : type&.to_sym
           end
           unless detected_type
             result = { success: false, text: nil, error: :unknown_type, extract_id: extract_id,
@@ -27,7 +27,7 @@ module Legion
 
           handler = timed_step(name: :resolve_handler, timings: timings) do
             load_all_handlers
-            Legion::Data::Extract::Handlers::Base.for_type(type: detected_type)
+            Legion::Data::Extract::Handlers::Base.for_type(detected_type)
           end
           unless handler
             result = { success: false, text: nil, error: :no_handler, type: detected_type, extract_id: extract_id,
@@ -54,7 +54,9 @@ module Legion
             { success: false, text: nil, error: result[:error], type: detected_type,
               extract_id: extract_id, step_timings: timings }
           end.tap { persist_step_timings(extract_id: extract_id, timings: timings) }
-        rescue IOError, SystemCallError, EncodingError => e
+        rescue StandardError => e
+          # Custom handlers can raise their own errors. Callers expect the
+          # same result shape and recorded timings for every failed document.
           handle_exception(e, level: :error, handled: true, operation: :extract, type: detected_type)
           persist_step_timings(extract_id: extract_id, timings: timings) if extract_id
           { success: false, text: nil, error: e.message, type: detected_type, extract_id: extract_id,
@@ -66,14 +68,14 @@ module Legion
           Legion::Data::Extract::Handlers::Base.supported_types
         end
 
-        def can_extract?(type:, **)
+        def can_extract?(type)
           load_all_handlers
-          handler = Legion::Data::Extract::Handlers::Base.for_type(type: type)
+          handler = Legion::Data::Extract::Handlers::Base.for_type(type)
           handler&.available? || false
         end
 
-        def register_handler(type:, klass:, **)
-          Legion::Data::Extract::Handlers::Base.register(type: type, handler_class: klass)
+        def register_handler(type, klass)
+          Legion::Data::Extract::Handlers::Base.register(klass, type: type)
         end
 
         private
@@ -105,7 +107,7 @@ module Legion
         end
 
         def persist_step_timings(extract_id:, timings:, **)
-          return unless Legion::Data.connected?
+          return unless Legion::Settings[:data][:connected] == true
 
           existing_steps = Legion::Data::Model::ExtractStepTiming.where(extract_id: extract_id).select_map(:name)
           timings.each do |timing|
@@ -113,7 +115,7 @@ module Legion
 
             Legion::Data::Model::ExtractStepTiming.create(timing.merge(extract_id: extract_id))
           end
-        rescue Sequel::Error => e
+        rescue StandardError => e
           handle_exception(e, level: :warn, handled: true, operation: :persist_extract_step_timings,
                             extract_id: extract_id)
         end

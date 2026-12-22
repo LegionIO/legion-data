@@ -42,18 +42,39 @@ RSpec.describe Legion::Data::Extract do
 
   describe '.can_extract?' do
     it 'returns false for unregistered types' do
-      expect(described_class.can_extract?(type: :foobar)).to be false
+      expect(described_class.can_extract?(:foobar)).to be false
     end
   end
 
   describe '.register_handler' do
-    it 'registers a custom handler' do
-      custom = Class.new(Legion::Data::Extract::Handlers::Base) do
-        def self.type = :custom_test
-        def self.extract(source) = { text: source.to_s, metadata: {} }
-      end
-      described_class.register_handler(type: :custom_test, klass: custom)
-      expect(described_class.can_extract?(type: :custom_test)).to be true
+    it 'keeps explicit aliases alongside the declared handler type' do
+      handler = Legion::Data::Extract::Handlers::Text
+      registry = Legion::Data::Extract::Handlers::Base.register(handler)
+      expect(registry).to include(text: handler, markdown: Legion::Data::Extract::Handlers::Markdown)
+      expect(registry).to be_frozen
+      updated = described_class.register_handler(:custom_text, handler)
+      expect(updated).to include(custom_text: handler, text: handler)
+      expect(updated).to be_frozen
+      expect(described_class.can_extract?('custom_text')).to be(true)
+      expect(described_class.extract(StringIO.new('alias'), type: :custom_text)).to include(success: true, text: 'alias')
+    end
+
+    it 'discovers nested handlers and preserves an override registered before the first extraction' do
+      script = <<~RUBY
+        require 'legion/data/extract'
+        class DocumentHandler < Legion::Data::Extract::Handlers::Base
+        end
+        class ParagraphHandler < DocumentHandler
+          def self.type = :paragraph
+          def self.extract(source) = { text: source.upcase }
+        end
+        Legion::Data::Extract.register_handler(:text, ParagraphHandler)
+        result = Legion::Data::Extract.extract('custom', type: :text)
+        abort 'override lost' unless result[:success] && result[:text] == 'CUSTOM'
+        abort 'indirect handler missing' unless Legion::Data::Extract::Handlers::Base.for_type(:paragraph) == ParagraphHandler
+      RUBY
+      _output, errors, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', script)
+      expect(status.success?).to be(true), errors
     end
   end
 
@@ -69,9 +90,19 @@ RSpec.describe Legion::Data::Extract do
       expect(status.success?).to be(true), errors
     end
 
-    it 'propagates programming errors with their original context' do
-      allow(Legion::Data::Extract::TypeDetector).to receive(:detect).and_raise(NameError, 'missing detector constant')
-      expect { described_class.extract('document.pdf') }.to raise_error(NameError, /missing detector constant/)
+    it 'reports a handler failure and returns its error and persisted step timings' do
+      failure = RuntimeError.new('unsupported document layout')
+      allow(Legion::Data::Extract::Handlers::Text).to receive(:extract).and_raise(failure)
+      allow(described_class).to receive(:handle_exception).and_call_original
+
+      result = described_class.extract('document', type: :text)
+
+      expect(result).to include(success: false, text: nil, error: failure.message, type: :text)
+      expect(described_class).to have_received(:handle_exception).with(failure, level: :error, handled: true, operation: :extract, type: :text)
+      expect(result[:step_timings].last).to include(name: 'handler_extract', status: 'error', error: "RuntimeError: #{failure.message}")
+      rows = Legion::Data::Model::ExtractStepTiming.where(extract_id: result.fetch(:extract_id))
+      expect(rows.count).to eq(4)
+      expect(rows.where(name: 'handler_extract').get(:status)).to eq('error')
     end
 
     it 'retains the original error and timing when the detector cannot read a file' do

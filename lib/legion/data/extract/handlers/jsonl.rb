@@ -23,7 +23,7 @@ module Legion
             end
             text = lines.join("\n---\n")
             { text: text, metadata: { lines: lines.size } }
-          rescue IOError, SystemCallError, EncodingError => e
+          rescue StandardError => e
             handle_exception(e, level: :warn, handled: true, operation: :extract_jsonl)
             { text: nil, error: e.message }
           end

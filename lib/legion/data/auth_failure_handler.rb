@@ -16,6 +16,9 @@ module Legion
         /permission denied for relation/i
       ].freeze
 
+      # Published default in seconds. The active interval comes from settings.
+      REISSUE_COOLDOWN = 30
+
       @last_reissue_at = nil
       @mutex = Mutex.new
 
@@ -25,12 +28,12 @@ module Legion
         def connect(server)
           super
         rescue StandardError => e
-          Legion::Data::AuthFailureHandler.handle(error: e)
+          Legion::Data::AuthFailureHandler.handle(e)
           raise
         end
 
         def raise_error(exception, opts = Sequel::OPTS)
-          Legion::Data::AuthFailureHandler.handle(error: exception)
+          Legion::Data::AuthFailureHandler.handle(exception)
           super
         end
       end
@@ -38,19 +41,19 @@ module Legion
       class << self
         include Legion::Logging::Helper
 
-        def install(sequel_db:, **)
+        def install(sequel_db)
           sequel_db.singleton_class.prepend(Legion::Data::AuthFailureHandler::SequelHook)
         end
 
-        def handle(error:, **)
+        def handle(error)
           return if Legion::Settings[:client][:shutting_down]
-          return unless auth_failure?(error: error)
+          return unless auth_failure?(error)
           return if on_cooldown?
 
-          request_reissue(error: error)
+          request_reissue(error)
         end
 
-        def auth_failure?(error:, **)
+        def auth_failure?(error)
           message = error.message.to_s
           AUTH_FAILURE_PATTERNS.any? { |pattern| message.match?(pattern) }
         end
@@ -59,7 +62,7 @@ module Legion
           @mutex.synchronize { cooling_down? }
         end
 
-        def request_reissue(error:, adapter: :postgresql, **)
+        def request_reissue(error, adapter: :postgresql)
           @mutex.synchronize do
             return if Legion::Settings[:client][:shutting_down] || cooling_down?
 

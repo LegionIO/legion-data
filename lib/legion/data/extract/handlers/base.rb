@@ -16,15 +16,18 @@ module Legion
             # Handler types are declared in the subclass body, after Ruby calls
             # inherited. Discover loaded classes without installing a TracePoint.
             def registry(**)
-              subclasses.filter_map { |handler| [handler.type, handler] if handler.type }.to_h.merge(@registry).freeze
+              handlers = {}
+              discover(parent: self, handlers: handlers)
+              handlers.merge(@registry).freeze
             end
 
-            def register(type:, handler_class:, **)
+            def register(handler_class, type: handler_class.type)
               log.debug "Registered extract handler type=#{type} class=#{handler_class.name}"
               @registry_lock.synchronize { @registry = @registry.merge(type.to_sym => handler_class).freeze }
+              registry
             end
 
-            def for_type(type:, **)
+            def for_type(type)
               registry[type&.to_sym]
             end
 
@@ -49,6 +52,16 @@ module Legion
             rescue LoadError => e
               handle_exception(e, level: :warn, handled: true, operation: :extract_handler_available, handler: name, gem: gem_name)
               false
+            end
+
+            private
+
+            def discover(parent:, handlers:)
+              parent.subclasses.reverse_each do |handler|
+                type = handler.type
+                handlers[type] = handler if type
+                discover(parent: handler, handlers: handlers)
+              end
             end
           end
         end

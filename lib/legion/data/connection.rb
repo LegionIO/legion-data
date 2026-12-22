@@ -671,7 +671,7 @@ module Legion
         end
 
         def install_auth_failure_hook
-          Legion::Data::AuthFailureHandler.install(sequel_db: @sequel)
+          Legion::Data::AuthFailureHandler.install(@sequel)
         rescue StandardError => e
           handle_exception(e, level: :warn, handled: true, operation: :install_auth_failure_hook)
         end
