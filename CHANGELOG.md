@@ -1,5 +1,37 @@
 # Legion::Data Changelog
 
+## [1.11.13] - 2026-12-21
+
+### Fixed
+- Preserve positional calls for model loading, extraction, handler registration, type detection and authentication failure handling. Keep `REISSUE_COOLDOWN` available while honoring the configured interval.
+- Return the documented failure result and step timings when a custom handler raises. Support standalone extraction, indirect subclasses and explicit aliases.
+
+## [1.11.12] - 2026-12-21
+
+### Added
+- Register shared models for memory traces and their associations, extension registry entries, tenants, worker value metrics, and audit archive manifests.
+- Add `Legion::Data::Model::Local` for named models owned by local migrations. The model's `.on(database:)` scopes reads and writes to one SQLite handle without changing another store's connection.
+
+### Changed
+- Configure local SQLite page cache, memory mapping and synchronization through `data.local.cache_size`, `data.local.mmap_size` and `data.local.synchronous`. Their defaults and WAL mode are unchanged.
+- Bind the existing local model constructor to its SQLite connection through Sequel so released callers can keep using model instances across store changes.
+- Read the local SQLite timeout and credential reissue interval from `data.local.timeout` and `data.auth_reissue_cooldown`. Explicit `data.timeout` still takes precedence for both SQLite databases.
+- Load extraction handlers without a global trace hook, preserve explicit registrations, and report malformed JSON lines through Legion logging while retaining their text.
+
+## [1.11.11] - 2026-12-19
+
+### Fixed
+- Use Ruby's monotonic clock for document extraction under the daemon and load the handler on the first extraction.
+- Keep late database errors visible without requesting replacement credentials during service shutdown.
+
+## [1.11.10] - 2026-12-18
+
+### Fixed
+- Serialize local SQLite migration discovery and execution across agents. A second
+  process rechecks applied versions after the first writer commits, including when
+  Apollo or GAIA registers its schema after local startup. The lock mode follows
+  the open SQLite connection, including when settings use string booleans.
+
 ## [1.11.9] - 2026-11-11
 
 ### Fixed

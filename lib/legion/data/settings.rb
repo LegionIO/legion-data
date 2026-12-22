@@ -47,6 +47,7 @@ module Legion
           log_connection_info:           false,
           log_warn_duration:             1,
           sql_log_level:                 'debug',
+          auth_reissue_cooldown:         30,
 
           # Connection health (network adapters only, ignored for sqlite)
           # Validation is disabled by default: the connection_validator extension issues a
@@ -108,10 +109,14 @@ module Legion
 
       def self.local
         {
-          enabled:    true,
-          database:   'legionio_local.db',
-          query_log:  false,
-          migrations: { auto_migrate: true }
+          enabled:     true,
+          database:    'legionio_local.db',
+          query_log:   false,
+          timeout:     30_000,
+          cache_size:  -20_000,
+          mmap_size:   268_435_456,
+          synchronous: 'NORMAL',
+          migrations:  { auto_migrate: true }
         }
       end
 

@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/data/settings'
+require 'sequel'
 
 module Legion
   module Data
     module AuthFailureHandler
-      extend Legion::Logging::Helper
-
       AUTH_FAILURE_PATTERNS = [
         /role .* does not exist/i,
         /password authentication failed/i,
@@ -16,12 +16,15 @@ module Legion
         /permission denied for relation/i
       ].freeze
 
+      # Published default in seconds. The active interval comes from settings.
       REISSUE_COOLDOWN = 30
 
       @last_reissue_at = nil
       @mutex = Mutex.new
 
       module SequelHook
+        include Legion::Logging::Helper
+
         def connect(server)
           super
         rescue StandardError => e
@@ -36,11 +39,14 @@ module Legion
       end
 
       class << self
+        include Legion::Logging::Helper
+
         def install(sequel_db)
-          sequel_db.singleton_class.prepend(SequelHook)
+          sequel_db.singleton_class.prepend(Legion::Data::AuthFailureHandler::SequelHook)
         end
 
         def handle(error)
+          return if Legion::Settings[:client][:shutting_down]
           return unless auth_failure?(error)
           return if on_cooldown?
 
@@ -52,27 +58,38 @@ module Legion
           AUTH_FAILURE_PATTERNS.any? { |pattern| message.match?(pattern) }
         end
 
-        def on_cooldown?
-          @mutex.synchronize do
-            return false unless @last_reissue_at
-
-            (Time.now - @last_reissue_at) < REISSUE_COOLDOWN
-          end
+        def on_cooldown?(**)
+          @mutex.synchronize { cooling_down? }
         end
 
         def request_reissue(error, adapter: :postgresql)
-          @mutex.synchronize { @last_reissue_at = Time.now }
-          log.error("Legion::Data auth failure detected: #{error.message} — requesting lease reissue")
+          @mutex.synchronize do
+            return if Legion::Settings[:client][:shutting_down] || cooling_down?
 
+            @last_reissue_at = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+          end
+          handle_exception(error, level: :error, handled: false, operation: :database_auth_failure, adapter: adapter)
+
+          # Crypt is an optional lease provider for database deployments using Vault.
           return unless defined?(Legion::Crypt::LeaseManager)
 
           Legion::Crypt::LeaseManager.instance.reissue_lease(adapter)
+        rescue ArgumentError, NameError, TypeError => e
+          raise e
         rescue StandardError => e
           handle_exception(e, level: :error, handled: true, operation: :auth_failure_reissue)
         end
 
-        def reset!
+        def reset!(**)
           @mutex.synchronize { @last_reissue_at = nil }
+        end
+
+        private
+
+        def cooling_down?
+          return false unless @last_reissue_at
+
+          (::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - @last_reissue_at) < Legion::Settings[:data][:auth_reissue_cooldown]
         end
       end
     end

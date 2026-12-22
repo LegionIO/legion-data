@@ -42,9 +42,37 @@ RSpec.describe Legion::Data::AuthFailureHandler do
       described_class.request_reissue(error)
       expect(described_class.on_cooldown?).to be true
     end
+
+    it 'reads the live reissue interval and honors an explicit zero' do
+      described_class.request_reissue(Sequel::DatabaseError.new('permission denied for table example'), adapter: :postgresql)
+      Legion::Settings.with_overlay(data: { auth_reissue_cooldown: 0 }) do
+        expect(Legion::Data::AuthFailureHandler::REISSUE_COOLDOWN).to eq(30)
+        expect(described_class.on_cooldown?).to be(false)
+      end
+      expect(described_class.on_cooldown?).to be(true)
+    end
   end
 
   describe '.handle' do
+    it 'does not request a new lease for a query that finishes during shutdown' do
+      expect(described_class).not_to receive(:request_reissue)
+      Legion::Settings.with_overlay(client: { shutting_down: true }) do
+        described_class.handle(Sequel::DatabaseError.new('permission denied for table apollo_entries'))
+      end
+      expect(described_class.on_cooldown?).to be(false)
+    end
+
+    it 'preserves the original failure through the installed Sequel hook during shutdown' do
+      Sequel.sqlite do |database|
+        described_class.install(database)
+        Legion::Settings.with_overlay(client: { shutting_down: true }) do
+          failure = Sequel::DatabaseError.new('permission denied for table example')
+          expect { database.raise_error(failure) }.to raise_error(Sequel::DatabaseError, /permission denied/)
+        end
+        expect(described_class.on_cooldown?).to be(false)
+      end
+    end
+
     it 'calls request_reissue for auth failures' do
       error = StandardError.new('FATAL: role "v-legionio-node-xyz" does not exist')
       expect(described_class).to receive(:request_reissue).with(error)

@@ -16,6 +16,9 @@ RSpec.describe Legion::Data::Models do
   it '.require_sequel_models' do
     expect(Legion::Data::Models.require_sequel_models).to be_a Array
     expect(Legion::Data::Models.require_sequel_models([])).to eq []
+    files = %w[llm/conversation llm/message identity/principal]
+    expect(Legion::Data::Models.require_sequel_models(files)).to eq(files)
+    expect(Legion::Data::Models.loaded_models.last(files.size)).to eq(files)
     expect { Legion::Data::Models.require_sequel_models(['bad_model']) }.to raise_error(LoadError)
   end
 

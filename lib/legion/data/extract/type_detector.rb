@@ -1,9 +1,13 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Data
     module Extract
       module TypeDetector
+        include Legion::Logging::Helper
+
         EXTENSION_MAP = {
           '.pdf'      => :pdf,
           '.docx'     => :docx,
