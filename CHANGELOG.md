@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.14] - 2026-12-23
+
+### Fixed
+- Index parent inference requests and both message references in conversation compactions. These lookups run when PostgreSQL and SQLite enforce existing foreign keys during retention. Migrations 151–153 add one partial index per transaction and preserve all records and deletion rules.
+
 ## [1.11.13] - 2026-12-21
 
 ### Fixed
