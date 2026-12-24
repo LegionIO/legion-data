@@ -1,5 +1,25 @@
 # Legion::Data Changelog
 
+## [1.11.17] - 2026-12-24
+
+### Fixed
+- Keep Extension, Runner and Function lookups available when the first static cache read fails. A later reload retries the missing cache. A failed refresh preserves the last successful snapshot.
+
+## [1.11.16] - 2026-12-24
+
+### Added
+- Register the named skill event model and its conversation association against the existing table from migration 129.
+
+## [1.11.15] - 2026-12-24
+
+### Fixed
+- Rebind loaded shared models and their cached associations after replacing the shared database. Preserve local stores, independent datasets and the positional model-loading API. Extension migrations still own their tables.
+
+## [1.11.14] - 2026-12-23
+
+### Fixed
+- Index parent inference requests and both message references in conversation compactions. These lookups run when PostgreSQL and SQLite enforce existing foreign keys during retention. Migrations 151–153 add one partial index per transaction and preserve all records and deletion rules.
+
 ## [1.11.13] - 2026-12-21
 
 ### Fixed
