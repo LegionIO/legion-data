@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.15] - 2026-12-24
+
+### Fixed
+- Rebind loaded shared models and their cached associations after replacing the shared database. Preserve local stores, independent datasets and the positional model-loading API. Extension migrations still own their tables.
+
 ## [1.11.14] - 2026-12-23
 
 ### Fixed

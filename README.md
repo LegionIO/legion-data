@@ -178,6 +178,12 @@ Legion::Data.shutdown
 
 `Legion::Data.shutdown` disconnects the shared connection, closes the query log, and marks Data as disconnected. It does not cancel in-flight SQL — configure database statement timeouts separately to bound query execution. To resume work, call `Legion::Data.setup`; it creates a new connection.
 
+Drain workers before replacing the database. During setup, Data loads its
+models after migration and moves shared datasets and cached associations to
+the new connection. Extension models follow their own migration lifecycle.
+Reacquire rows and datasets after a reload. A previously saved Ruby instance
+can still contain data from the old store.
+
 ### Model Associations
 
 Models use Sequel associations as the public object graph. Prefer association methods and association datasets over hand-written foreign-key lookups when the relationship is part of the schema contract.
