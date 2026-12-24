@@ -4,19 +4,24 @@ require 'spec_helper'
 require 'open3'
 
 RSpec.describe Legion::Data, 'static cache startup' do
-  it 'propagates a failure after the initial query when installing the cache' do
-    cache = Legion::Settings[:data][:cache]
+  let(:cache) { Legion::Settings[:data][:cache] }
+
+  around do |example|
     previous = cache.dup
+    begin
+      example.run
+    ensure
+      cache.replace(previous)
+    end
+  end
+
+  it 'propagates a failure after the initial query when installing the cache' do
     cache[:static_cache] = true
     expect(Legion::Data::Model::Extension).to receive(:extend).and_raise(Sequel::DatabaseError, 'installation failed')
     expect { described_class.setup_cache }.to raise_error(Sequel::DatabaseError, 'installation failed')
-  ensure
-    cache.replace(previous)
   end
 
   it 'continues setting up the remaining external caches after a provider failure' do
-    cache = Legion::Settings[:data][:cache]
-    previous = cache.dup
     cache[:static_cache] = false
     cache[:auto_enable] = true
     stub_const('Legion::Cache', Module.new)
@@ -25,8 +30,6 @@ RSpec.describe Legion::Data, 'static cache startup' do
     expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, Legion::Cache, ttl: 10)
     expect(Legion::Data::Model::Setting).to receive(:plugin).with(:caching, Legion::Cache, ttl: cache[:ttl])
     described_class.setup_cache
-  ensure
-    cache.replace(previous)
   end
 
   it 'keeps uncached associations usable after a failed first read and preserves a good snapshot on refresh failure' do
