@@ -549,6 +549,10 @@ Two independent caching tiers, both disabled by default:
 | **StaticCache** | `data.cache.static_cache: true` | Extension, Runner, Function | In-process frozen Ruby hash |
 | **External Cache** | `data.cache.auto_enable: true` + `Legion::Cache` | Relationship, Node, Setting | Redis/Memcached/Memory |
 
+If an initial static cache query fails, Data logs the affected model and keeps
+its normal database lookups available. A reload retries that model while static
+caching is enabled. A failed refresh leaves its last successful snapshot intact.
+
 ```ruby
 # After hot-loading extensions, refresh the static cache:
 Legion::Data.reload_static_cache

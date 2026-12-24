@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.17] - 2026-12-24
+
+### Fixed
+- Keep Extension, Runner and Function lookups available when the first static cache read fails. A later reload retries the missing cache. A failed refresh preserves the last successful snapshot.
+
 ## [1.11.16] - 2026-12-24
 
 ### Added
