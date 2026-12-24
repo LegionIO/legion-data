@@ -26,7 +26,8 @@ module Legion
              llm/message_inference_metric llm/context_accounting_event
              llm/tool_call llm/tool_call_attempt
              llm/conversation_compaction llm/policy_evaluation
-             llm/security_event llm/registry_event]
+             llm/security_event llm/registry_event
+             llm/skill_event]
         end
 
         def load(**)

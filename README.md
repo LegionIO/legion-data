@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.14 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.16 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -719,6 +719,7 @@ embedding columns. PostgreSQL vectors and existing ANN indexes are unchanged in 
 | `LLM::ConversationCompaction` | `llm_conversation_compactions` | Conversation-scoped compaction events |
 | `LLM::PolicyEvaluation` | `llm_policy_evaluations` | Policy, classification, RBAC, and enforcement decisions for inference requests |
 | `LLM::SecurityEvent` | `llm_security_events` | Security-relevant events tied to conversation, inference, response, or tool attempts |
+| `LLM::SkillEvent` | `llm_skill_events` | Skill execution records and timing from migration 129, linked through `Conversation#skill_events` |
 | `LLM::RegistryEvent` | `llm_registry_events` | Provider/model registry availability and health events |
 
 ---
@@ -766,6 +767,13 @@ Numbered Sequel DSL migrations run automatically on startup (`auto_migrate: true
 | 148 | Active embedding-profile lookup index |
 | 149–150 | Ownership-scoped hash uniqueness, installed before removing the old global unique index |
 | 151–153 | Partial indexes on `llm_message_inference_requests.parent_request_id` and the two compaction boundaries `replaces_message_from_id` and `replaces_message_to_id` |
+
+### Skill event storage
+
+Data 1.11.16 registers `Legion::Data::Models::LLM::SkillEvent` against the existing
+migration 129 table. Check for `llm_skill_events` before starting a database client
+that skips migrations. Registry availability remains an extension table managed
+by Ledger. This release leaves escalation storage unchanged.
 
 ### Ledger retention indexes
 

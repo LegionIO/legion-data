@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.16] - 2026-12-24
+
+### Added
+- Register the named skill event model and its conversation association against the existing table from migration 129.
+
 ## [1.11.15] - 2026-12-24
 
 ### Fixed
