@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Legion::Data::Models, 'shared database replacement' do
   let(:task) { Legion::Data::Model::Task }
+  let(:node) { Legion::Data::Model::Node }
   let(:conversation) { Legion::Data::Models::LLM::Conversation }
   let(:message) { Legion::Data::Models::LLM::Message }
 
@@ -32,7 +33,6 @@ RSpec.describe Legion::Data::Models, 'shared database replacement' do
 
   it 'rebinds existing named models and previously traversed associations without moving independent datasets' do
     original = Legion::Data.connection
-    node = Legion::Data::Model::Node
     original_nodes = node.dataset
     first = Sequel.sqlite(keep_reference: false)
     second = Sequel.sqlite(keep_reference: false)
