@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.14] - 2026-12-26
+
+### Fixed
+- Initialize an empty SQLite database before loading models on Lite startup when automatic migrations are enabled. Existing databases and external adapters retain the infrastructure-only migration policy (#92).
+
 ## [1.11.13] - 2026-12-21
 
 ### Fixed
