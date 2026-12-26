@@ -11,8 +11,8 @@ module Legion
         include Legion::Logging::Helper
 
         def migrate(connection = Legion::Data.connection, path = "#{__dir__}/migrations", **)
-          if defined?(Legion::Mode) && Legion::Mode.respond_to?(:current) && !Legion::Mode.infra?
-            log.info "Legion::Data::Migration skipped (mode: #{Legion::Mode.current}, requires: infra)"
+          unless migration_allowed?(connection: connection)
+            log.info "Legion::Data::Migration skipped (mode: #{Legion::Mode.current}, requires: infra or fresh Lite SQLite)"
             return
           end
 
@@ -51,6 +51,16 @@ module Legion
                   '(required for PG 15+). Grant via: GRANT CREATE ON SCHEMA public TO <user>;'
           end
           raise
+        end
+
+        private
+
+        def migration_allowed?(connection:)
+          return true unless defined?(Legion::Mode) && Legion::Mode.respond_to?(:current)
+          return true if Legion::Mode.infra?
+
+          # Lite may bootstrap an empty SQLite file, not upgrade an existing installation.
+          Legion::Mode.current == :lite && connection&.database_type == :sqlite && connection.tables.empty?
         end
       end
     end
