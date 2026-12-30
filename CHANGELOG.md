@@ -1,5 +1,11 @@
 # Legion::Data Changelog
 
+## [1.11.21] - 2026-12-30
+
+### Changed
+- Default `data.cache.auto_enable` to literal `true` instead of capturing Cache connection state during settings registration. Keep the 60-second TTL and explicit false opt-out.
+- Warn and leave ordinary named-model queries active when an optional cache store cannot accept Sequel's positional TTL API. Compatible stores can register before connection and recover later without reinstalling the plugin.
+
 ## [1.11.20] - 2026-12-30
 
 ### Changed

@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.20 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.21 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -542,7 +542,7 @@ Defaults are registered when the library loads; runtime consumers read the curre
     },
     "cache": {
       "connected": false,
-      "auto_enable": false,
+      "auto_enable": true,
       "static_cache": false,
       "ttl": 60
     }
@@ -566,12 +566,14 @@ When Vault is connected, credentials are fetched dynamically from `database/cred
 
 ### Caching
 
-Two independent caching tiers, both disabled by default:
+Two independent caching tiers. External-cache setup is enabled by default; the in-process static cache remains disabled by default:
 
 | Tier | Setting | Models | Backend |
 |------|---------|--------|---------|
 | **StaticCache** | `data.cache.static_cache: true` | Extension, Runner, Function | In-process frozen Ruby hash |
 | **External Cache** | `data.cache.auto_enable: true` + `Legion::Cache` | Relationship, Node, Setting | Redis/Memcached/Memory |
+
+`data.cache.auto_enable` defaults to literal `true`, independent of whether Cache was connected when Data settings loaded. Explicit `false` remains an opt-out. A missing optional Cache library leaves ordinary model queries available. A configured true value requests cache setup; it does not confirm a connection or cache hit.
 
 All three external-cache models read `Legion::Settings[:data][:cache][:ttl]` directly during cache setup. The existing default is 60 seconds; Node and Relationship previously used a fixed 10 seconds. For a 30-second override, configure:
 
@@ -581,7 +583,7 @@ All three external-cache models read `Legion::Settings[:data][:cache][:ttl]` dir
 
 Repeat cache setup after changing the setting. Zero is passed through to Sequel without a fallback; false and nil retain Sequel's native 3600-second default. `data.cache.auto_enable: false` disables external-cache setup. This setting controls the external-cache plugin, while the separate in-process static cache has no TTL.
 
-Sequel's external store contract uses `set(key, value, ttl)` with positional seconds. A keyword-only provider API needs that compatibility in its owning cache library. The TTL regression verifies native model configuration; backend expiration requires a compatible store.
+Sequel's external store contract uses `set(key, value, ttl)` with positional seconds. Data checks that signature before plugin installation. A provably incompatible store is skipped with a warning, preserving ordinary model reads; no cache connection is announced. Compatible stores can register while disconnected and connect later through their native lifecycle. Positional TTL support for the current Cache line is tracked in [Cache 1.4.8 / PR #18](https://github.com/LegionIO/legion-cache/pull/18); keyword-only 1.4.7 remains usable for ordinary Data reads through this check, or with explicit `auto_enable: false`. Data has no runtime Cache dependency or minimum Cache version.
 
 If an initial static cache query fails, Data logs the affected model and keeps
 its normal database lookups available. A reload retries that model while static

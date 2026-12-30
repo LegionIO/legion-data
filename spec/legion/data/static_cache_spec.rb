@@ -39,6 +39,7 @@ RSpec.describe Legion::Data, 'static cache startup' do
     cache[:auto_enable] = true
     cache[:ttl] = 47
     stub_const('Legion::Cache', Module.new)
+    allow(Legion::Cache).to receive(:set)
     expect(Legion::Data::Model::Relationship).to receive(:plugin).and_raise(IOError, 'provider unavailable')
     expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), hash_including(operation: :setup_external_cache))
     expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, Legion::Cache, ttl: 47)
@@ -100,6 +101,8 @@ RSpec.describe Legion::Data, 'static cache startup' do
 
       module Legion
         module Cache
+          def self.set(*)
+          end
         end
       end
 
