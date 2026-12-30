@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.16 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.18 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -42,6 +42,30 @@ A table belongs to the component that creates and maintains its schema. A refere
 - Keep model instances within database operations. Return plain Hashes across module boundaries, using `.values` or an explicit result Hash.
 
 Migrations and database infrastructure still need direct Sequel database operations for schema changes, connection setup, and adapter/session management. Those operations are distinct from application-table reads and writes.
+
+### Apollo writes
+
+Data 1.11.18 adds write operations to the existing named Apollo models. Install this version before upgrading callers that require these methods; no schema change is needed.
+
+```ruby
+Legion::Data::Model::Apollo::Entry.where(id: entry_id, status: 'candidate')
+  .reinforce(boost: 0.05, count_access: true, updated_at: Time.now)
+
+Legion::Data::Model::Apollo::Expertise.update_batch(
+  rows: [{ id: expertise_id, entry_count: 4, proficiency: 0.7 }],
+  started: scan_started_at, at: scan_started_at
+)
+Legion::Data::Model::Apollo::Expertise.insert_missing(
+  rows: [{ agent_id: 'agent-a', domain: 'ruby', entry_count: 4, proficiency: 0.7 }],
+  at: scan_started_at
+)
+```
+
+`reinforce` preserves the receiver's filters and returns its affected row count. One update adds to stored confidence with a 1.0 cap and optionally increments stored access count. Extra column attributes, including embedding metadata, are written in the same statement; they cannot replace confidence or access count.
+
+`update_batch` returns the affected count and updates only the supplied IDs and changed count/proficiency fields. It refreshes activity on selected rows, including unchanged rows, only when stored activity is no newer than `started` or is null. Existing receiver filters still apply. The caller selects the intended row when historical agent/domain duplicates exist and retains aggregation and shutdown decisions.
+
+`insert_missing` returns nil and inserts a batch with one statement that checks each agent/domain pair against current storage. A pair that arrived after the caller's read remains untouched. The existing nonunique pair index is unchanged: this operation does not promise uniqueness between simultaneous insert statements or remove historical duplicates. Callers supply bounded batches and a shared `at` timestamp.
 
 ### Settings
 

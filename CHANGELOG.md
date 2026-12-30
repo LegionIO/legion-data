@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.18] - 2026-12-30
+
+### Added
+- Add scoped atomic reinforcement to the named Apollo Entry model and batch expertise updates and conditional inserts to the named Expertise model. Preserve newer ingestion activity and existing duplicate agent/domain pairs without changing the schema.
+
 ## [1.11.17] - 2026-12-24
 
 ### Fixed
