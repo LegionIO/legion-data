@@ -64,6 +64,15 @@ RSpec.describe 'Apollo model writes' do
     expect(Legion::JSON.load(row[:embedding_provenance])).to eq(provider: 'fixture', model: 'embedding')
   end
 
+  it 'protects arithmetic and timestamp columns from string-key attributes' do
+    id = entry(confidence: 0.8, access_count: 4)
+    attributes = { 'confidence' => -10, 'access_count' => 500, 'updated_at' => started - 1 }.freeze
+
+    entries.where(id: id).reinforce(boost: 0.1, updated_at: started, **attributes)
+
+    expect(entries.where(id: id).naked.first).to include(confidence: be_within(0.0001).of(0.9), access_count: 4, updated_at: started)
+  end
+
   it 'returns zero when the selected entry no longer satisfies the receiver predicates' do
     id = entry
     scope = entries.where(id: id, status: 'candidate')

@@ -4,6 +4,7 @@
 
 ### Added
 - Add scoped atomic reinforcement to the named Apollo Entry model and batch expertise updates and conditional inserts to the named Expertise model. Preserve newer ingestion activity and existing duplicate agent/domain pairs without changing the schema.
+- Keep reinforcement arithmetic and its explicit timestamp authoritative when extra attributes use symbol or string keys.
 
 ## [1.11.17] - 2026-12-24
 

@@ -23,8 +23,9 @@ module Legion
 
             def reinforce(boost:, count_access: false, updated_at: Time.now, **attributes)
               confidence = Sequel[:confidence] + boost
-              fields = attributes.merge(confidence: Sequel.case({ (confidence > 1.0) => 1.0 }, confidence), updated_at: updated_at)
-              fields.delete(:access_count)
+              fields = attributes.except(:confidence, :access_count, 'confidence', 'access_count', 'updated_at')
+              fields[:confidence] = Sequel.case({ (confidence > 1.0) => 1.0 }, confidence)
+              fields[:updated_at] = updated_at
               fields[:access_count] = Sequel[:access_count] + 1 if count_access
               update(fields)
             end
