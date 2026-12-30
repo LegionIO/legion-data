@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.19 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.20 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -572,6 +572,16 @@ Two independent caching tiers, both disabled by default:
 |------|---------|--------|---------|
 | **StaticCache** | `data.cache.static_cache: true` | Extension, Runner, Function | In-process frozen Ruby hash |
 | **External Cache** | `data.cache.auto_enable: true` + `Legion::Cache` | Relationship, Node, Setting | Redis/Memcached/Memory |
+
+All three external-cache models read `Legion::Settings[:data][:cache][:ttl]` directly during cache setup. The existing default is 60 seconds; Node and Relationship previously used a fixed 10 seconds. For a 30-second override, configure:
+
+```json
+{ "data": { "cache": { "ttl": 30 } } }
+```
+
+Repeat cache setup after changing the setting. Zero is passed through to Sequel without a fallback; false and nil retain Sequel's native 3600-second default. `data.cache.auto_enable: false` disables external-cache setup. This setting controls the external-cache plugin, while the separate in-process static cache has no TTL.
+
+Sequel's external store contract uses `set(key, value, ttl)` with positional seconds. A keyword-only provider API needs that compatibility in its owning cache library. The TTL regression verifies native model configuration; backend expiration requires a compatible store.
 
 If an initial static cache query fails, Data logs the affected model and keeps
 its normal database lookups available. A reload retries that model while static

@@ -216,16 +216,11 @@ module Legion
       end
 
       def setup_external_cache
-        ttl = Legion::Settings[:data][:cache][:ttl]
-        {
-          Legion::Data::Model::Relationship => 10,
-          Legion::Data::Model::Node         => 10,
-          Legion::Data::Model::Setting      => ttl
-        }.each do |model, model_ttl|
-          model.plugin :caching, ::Legion::Cache, ttl: model_ttl
-          log.debug("Caching enabled for #{model} (ttl: #{model_ttl})")
+        [Legion::Data::Model::Relationship, Legion::Data::Model::Node, Legion::Data::Model::Setting].each do |model|
+          model.plugin :caching, ::Legion::Cache, ttl: Legion::Settings[:data][:cache][:ttl]
+          log.debug("Caching enabled for #{model} (ttl: #{Legion::Settings[:data][:cache][:ttl]})")
         rescue StandardError => e
-          handle_exception(e, level: :warn, operation: :setup_external_cache, model: model.to_s, ttl: model_ttl)
+          handle_exception(e, level: :warn, operation: :setup_external_cache, model: model.to_s, ttl: Legion::Settings[:data][:cache][:ttl])
         end
         log.info 'Legion::Data external cache connected'
       end

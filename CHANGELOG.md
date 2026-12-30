@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.20] - 2026-12-30
+
+### Changed
+- Read `data.cache.ttl` directly when configuring all three external-cache models. Node and Relationship now use its existing 60-second default instead of a hardcoded 10 seconds; Setting keeps the same configurable default. Preserve native Sequel handling of zero and false TTL values.
+
 ## [1.11.19] - 2026-12-30
 
 ### Fixed

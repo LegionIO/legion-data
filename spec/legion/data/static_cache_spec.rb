@@ -37,10 +37,11 @@ RSpec.describe Legion::Data, 'static cache startup' do
   it 'continues setting up the remaining external caches after a provider failure' do
     cache[:static_cache] = false
     cache[:auto_enable] = true
+    cache[:ttl] = 47
     stub_const('Legion::Cache', Module.new)
     expect(Legion::Data::Model::Relationship).to receive(:plugin).and_raise(IOError, 'provider unavailable')
     expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), hash_including(operation: :setup_external_cache))
-    expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, Legion::Cache, ttl: 10)
+    expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, Legion::Cache, ttl: 47)
     expect(Legion::Data::Model::Setting).to receive(:plugin).with(:caching, Legion::Cache, ttl: cache[:ttl])
     described_class.setup_cache
   end
@@ -86,6 +87,35 @@ RSpec.describe Legion::Data, 'static cache startup' do
       functions.where(id: id).update(name: 'second')
       Legion::Data.reload_static_cache
       abort 'stale snapshot' unless functions[id].name == 'second'
+      database.disconnect
+    RUBY
+    _output, errors, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', script)
+    expect(status.success?).to be(true), errors
+  end
+
+  it 'applies live TTL overrides through native Sequel configuration for all external-cache models' do
+    script = <<~'RUBY'
+      require 'legion/settings'
+      require 'legion/data'
+
+      module Legion
+        module Cache
+        end
+      end
+
+      Legion::Settings.load
+      database = Sequel.sqlite
+      Sequel::Migrator.run(database, 'lib/legion/data/migrations')
+      Legion::Data::Connection.sequel = database
+      Legion::Data::Models.load
+      models = [Legion::Data::Model::Relationship, Legion::Data::Model::Node, Legion::Data::Model::Setting]
+      [[47, 47], [0, 0], [false, 3600], [nil, 3600], [19, 19]].each do |configured, expected|
+        Legion::Settings[:data][:cache][:ttl] = configured
+        Legion::Data.setup_external_cache
+        models.each do |model|
+          abort "incorrect native TTL on #{model}" unless model.cache_ttl == expected
+        end
+      end
       database.disconnect
     RUBY
     _output, errors, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', script)
