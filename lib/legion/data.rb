@@ -10,6 +10,7 @@ require 'legion/data/static_cache_rows'
 
 require 'legion/data/connection'
 require 'legion/data/model'
+require 'legion/data/model_cache'
 require 'legion/data/migration'
 require_relative 'data/local'
 require_relative 'data/spool'
@@ -216,17 +217,9 @@ module Legion
       end
 
       def setup_external_cache
-        parameters = Legion::Cache.method(:set).parameters
-        positional = parameters.count { |type, _| %i[req opt].include?(type) }
-        required = parameters.count { |type, _| type == :req }
-        if required > 3 || parameters.any? { |type, _| type == :keyreq } ||
-           (positional < 3 && parameters.none? { |type, _| type == :rest })
-          log.warn 'Legion::Data external cache skipped: store.set must accept a positional TTL; ordinary model queries remain active'
-          return
-        end
-
         [Legion::Data::Model::Relationship, Legion::Data::Model::Node, Legion::Data::Model::Setting].each do |model|
-          model.plugin :caching, ::Legion::Cache, ttl: Legion::Settings[:data][:cache][:ttl]
+          store = Legion::Data::ModelCache.new(model: model, store: Legion::Cache)
+          model.plugin :caching, store, ttl: Legion::Settings[:data][:cache][:ttl]
           log.debug("Caching enabled for #{model} (ttl: #{Legion::Settings[:data][:cache][:ttl]})")
         rescue StandardError => e
           handle_exception(e, level: :warn, operation: :setup_external_cache, model: model.to_s, ttl: Legion::Settings[:data][:cache][:ttl])

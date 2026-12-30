@@ -33,7 +33,7 @@ RSpec.describe 'External cache defaults and registration' do
     end
   end
 
-  %w[fixed rest].each do |signature|
+  %w[keyword rest].each do |signature|
     it "registers a cold compatible #{signature} store, connects late and preserves disconnected model reads" do
       run_cache_script(signature: signature, script: <<~RUBY)
         Legion::Data.setup_cache
@@ -53,15 +53,15 @@ RSpec.describe 'External cache defaults and registration' do
               @online ? @rows[key] : nil
             end
             if ENV.fetch('CACHE_TEST_SIGNATURE') == 'rest'
-              def self.set(key, value, *arguments)
-                @ttl = arguments.fetch(0)
+              def self.set(key, value, *arguments, ttl: nil, async: true)
+                @ttl = ttl
                 return false unless @online
 
                 @rows[key] = value
                 true
               end
             else
-              def self.set(key, value, ttl)
+              def self.set(key, value, ttl: nil, async: true)
                 @ttl = ttl
                 return false unless @online
 
@@ -69,14 +69,14 @@ RSpec.describe 'External cache defaults and registration' do
                 true
               end
             end
-            def self.delete(key)
+            def self.delete(key, async: true)
               @rows.delete(key)
             end
           end
         end
         abort 'fixture unexpectedly connected' if Legion::Cache.connected?
         Legion::Data.setup_cache
-        abort 'cold compatible store not configured' unless model.cache_store.equal?(Legion::Cache) && model.cache_ttl == 60
+        abort 'cold compatible store not configured' unless model.cache_store.is_a?(Legion::Data::ModelCache) && model.cache_ttl == 60
         abort 'disconnected read failed' unless model[record.id].value == 'initial'
         model.where(id: record.id).update(value: 'late')
         Legion::Cache.online = true
@@ -91,21 +91,21 @@ RSpec.describe 'External cache defaults and registration' do
     end
   end
 
-  it 'warns and leaves models uncached for the released keyword-only Cache set signature' do
+  it 'treats legacy cached strings as misses with the released keyword-only Cache API' do
     run_cache_script(script: <<~RUBY)
       module Legion
         module Cache
           def self.set(key, value, ttl: nil, async: true, phi: false)
-            abort 'incompatible cache write invoked'
+            true
           end
           def self.get(key)
-            abort 'incompatible cache read invoked'
+            'legacy-model-string'
           end
         end
       end
       Legion::Data.setup_cache
       [Legion::Data::Model::Relationship, Legion::Data::Model::Node, model].each do |owner|
-        abort 'incompatible plugin installed' if owner.plugins.any? { |plugin| plugin.name == 'Sequel::Plugins::Caching' }
+        abort 'keyword cache not configured' unless owner.cache_store.is_a?(Legion::Data::ModelCache)
       end
       abort 'model read blocked' unless model[record.id].value == 'initial'
       model.where(id: record.id).update(value: 'current')
@@ -113,8 +113,8 @@ RSpec.describe 'External cache defaults and registration' do
       abort 'Data readiness changed' unless Legion::Data.connected? && Legion::Settings[:data][:models][:loaded]
       abort 'configured default changed' unless Legion::Settings[:data][:cache][:auto_enable] == true
       messages = File.read(ENV.fetch('CACHE_TEST_LOG'))
-      abort 'missing compatibility warning' unless messages.include?('external cache skipped: store.set must accept a positional TTL')
-      abort 'false setup success' if messages.include?('external cache setup finished') || messages.include?('external cache connected')
+      abort 'missing invalid-row warning' unless messages.include?('Data model cache entry rejected')
+      abort 'false connection claim' if messages.include?('external cache connected')
       database.disconnect
     RUBY
   end

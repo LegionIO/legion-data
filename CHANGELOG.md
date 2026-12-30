@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.22] - 2026-12-30
+
+### Fixed
+- Store validated, versioned persisted rows for the named Relationship, Node and Setting caches instead of passing model objects through generic JSON encoding. Rehydrate through the fixed registered model with exact supported scalar types, preserving `.values`, timestamps, native TTL and synchronous invalidation. Malformed, legacy or unrepresentable entries visibly miss; database and tenant scope remain separate. The existing keyword Cache API works without a new runtime dependency.
+
 ## [1.11.21] - 2026-12-30
 
 ### Changed

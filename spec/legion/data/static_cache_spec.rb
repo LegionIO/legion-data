@@ -42,8 +42,8 @@ RSpec.describe Legion::Data, 'static cache startup' do
     allow(Legion::Cache).to receive(:set)
     expect(Legion::Data::Model::Relationship).to receive(:plugin).and_raise(IOError, 'provider unavailable')
     expect(described_class).to receive(:handle_exception).with(an_instance_of(IOError), hash_including(operation: :setup_external_cache))
-    expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, Legion::Cache, ttl: 47)
-    expect(Legion::Data::Model::Setting).to receive(:plugin).with(:caching, Legion::Cache, ttl: cache[:ttl])
+    expect(Legion::Data::Model::Node).to receive(:plugin).with(:caching, an_instance_of(Legion::Data::ModelCache), ttl: 47)
+    expect(Legion::Data::Model::Setting).to receive(:plugin).with(:caching, an_instance_of(Legion::Data::ModelCache), ttl: cache[:ttl])
     described_class.setup_cache
   end
 

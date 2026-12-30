@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.21 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.22 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -583,7 +583,9 @@ All three external-cache models read `Legion::Settings[:data][:cache][:ttl]` dir
 
 Repeat cache setup after changing the setting. Zero is passed through to Sequel without a fallback; false and nil retain Sequel's native 3600-second default. `data.cache.auto_enable: false` disables external-cache setup. This setting controls the external-cache plugin, while the separate in-process static cache has no TTL.
 
-Sequel's external store contract uses `set(key, value, ttl)` with positional seconds. Data checks that signature before plugin installation. A provably incompatible store is skipped with a warning, preserving ordinary model reads; no cache connection is announced. Compatible stores can register while disconnected and connect later through their native lifecycle. Positional TTL support for the current Cache line is tracked in [Cache 1.4.8 / PR #18](https://github.com/LegionIO/legion-cache/pull/18); keyword-only 1.4.7 remains usable for ordinary Data reads through this check, or with explicit `auto_enable: false`. Data has no runtime Cache dependency or minimum Cache version.
+`Legion::Data::ModelCache` owns the persisted row representation at Sequel's cache-store boundary. It writes versioned plain data through `Legion::Cache.set(..., ttl:, async: false)` and restores only the predetermined registered model through its native `load`. Redis hits therefore retain the named model class, persisted state and Hash-valued `.values`. No generic Cache decoder or controller conversion is involved. The existing keyword Cache API, including 1.4.7, works without requiring another Cache release; Cache remains optional at runtime.
+
+Entries are scoped by database identity and model, with PostgreSQL tenant context for RLS tables. Their schema, key, field types and nullability are checked before hydration. Strings retain bytes and encoding; native timestamps retain their supported precision and offset. Old model strings, malformed payloads and unrepresentable fields are visible misses followed by ordinary database reads. A versioned namespace leaves existing entries untouched. Native instance update/delete invalidation is synchronous; dataset writes retain Sequel's existing invalidation/TTL responsibilities. Compatible stores can register while disconnected and recover through their native lifecycle.
 
 If an initial static cache query fails, Data logs the affected model and keeps
 its normal database lookups available. A reload retries that model while static
