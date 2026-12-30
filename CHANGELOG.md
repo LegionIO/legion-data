@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.19] - 2026-12-30
+
+### Fixed
+- Keep operational cache setup failures nonfatal while allowing programming errors and required model-binding failures to surface. Isolate the initial static-cache row handoff in its own file, use native Sequel plugin membership, and retain named-model reload behavior without another cache store.
+
 ## [1.11.18] - 2026-12-30
 
 ### Added

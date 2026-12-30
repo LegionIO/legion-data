@@ -4,6 +4,9 @@ require 'legion/logging/helper'
 require 'legion/data/version'
 require 'legion/data/settings'
 require 'sequel'
+require 'sequel/model'
+require 'sequel/plugins/static_cache'
+require 'legion/data/static_cache_rows'
 
 require 'legion/data/connection'
 require 'legion/data/model'
@@ -40,30 +43,6 @@ end
 
 module Legion
   module Data
-    # Sequel installs static lookup methods before it reads the table. Supply
-    # the first successful read through its row hook, then let Sequel fetch
-    # fresh rows on subsequent reloads and database replacements.
-    module StaticCacheRows
-      include Legion::Logging::Helper
-
-      def self.install(model:, rows:)
-        model.extend(self)
-        model.instance_exec(rows) do |initial|
-          @legion_initial_static_cache_rows = initial
-          plugin :static_cache
-        ensure
-          @legion_initial_static_cache_rows = nil
-        end
-      end
-
-      private
-
-      def load_static_cache_rows
-        @legion_initial_static_cache_rows
-      end
-    end
-    private_constant :StaticCacheRows
-
     class << self
       include Legion::Logging::Helper
 
@@ -113,6 +92,8 @@ module Legion
         cache_settings = Legion::Settings[:data][:cache]
         setup_static_cache if cache_settings[:static_cache]
         setup_external_cache if cache_settings[:auto_enable] && defined?(::Legion::Cache)
+      rescue Sequel::DatabaseError, Sequel::PoolTimeout, IOError => e
+        handle_exception(e, level: :warn, operation: :setup_cache)
       end
 
       def connection_setup
@@ -217,7 +198,7 @@ module Legion
       end
 
       def setup_static_cache
-        models = [Model::Extension, Model::Runner, Model::Function]
+        models = [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function]
         loaded = models.count do |model|
           next false unless refresh_static_cache(model: model, optional: true)
 
@@ -228,8 +209,8 @@ module Legion
       end
 
       def reload_static_cache
-        [Model::Extension, Model::Runner, Model::Function].each do |model|
-          refresh_static_cache(model: model) if model.respond_to?(:load_cache) || Legion::Settings[:data][:cache][:static_cache]
+        [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function].each do |model|
+          refresh_static_cache(model: model) if model.plugins.include?(Sequel::Plugins::StaticCache) || Legion::Settings[:data][:cache][:static_cache]
         end
         log.info 'Legion::Data static cache reloaded'
       end
@@ -237,9 +218,9 @@ module Legion
       def setup_external_cache
         ttl = Legion::Settings[:data][:cache][:ttl]
         {
-          Model::Relationship => 10,
-          Model::Node         => 10,
-          Model::Setting      => ttl
+          Legion::Data::Model::Relationship => 10,
+          Legion::Data::Model::Node         => 10,
+          Legion::Data::Model::Setting      => ttl
         }.each do |model, model_ttl|
           model.plugin :caching, ::Legion::Cache, ttl: model_ttl
           log.debug("Caching enabled for #{model} (ttl: #{model_ttl})")
@@ -259,7 +240,7 @@ module Legion
       private
 
       def refresh_static_cache(model:, optional: false)
-        if model.respond_to?(:load_cache)
+        if model.plugins.include?(Sequel::Plugins::StaticCache)
           model.load_cache
           return true
         end
@@ -271,8 +252,8 @@ module Legion
         handle_exception(e, level: :warn, operation: :setup_static_cache, model: model.to_s)
         false
       else
-        # Once Sequel starts installing its methods, failure must stop startup.
-        StaticCacheRows.install(model: model, rows: rows)
+        # Installation reuses these rows instead of issuing a second query.
+        Legion::Data::StaticCacheRows.install(model: model, rows: rows)
         true
       end
 

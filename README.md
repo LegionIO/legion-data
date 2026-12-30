@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.18 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.19 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -576,6 +576,10 @@ Two independent caching tiers, both disabled by default:
 If an initial static cache query fails, Data logs the affected model and keeps
 its normal database lookups available. A reload retries that model while static
 caching is enabled. A failed refresh leaves its last successful snapshot intact.
+
+Operational cache setup errors are logged without aborting Data setup. Programming errors still propagate. The initial static-cache read uses Sequel's native row-loading hook from `legion/data/static_cache_rows`; the temporary row handoff is cleared after installation and creates no additional cache store.
+
+Database replacement is a separate model-binding operation. Sequel reloads an installed static cache once when its model dataset changes. A required schema or database-read failure during binding leaves model loading incomplete and must be corrected before workers resume. Sequel does not provide an unload or ordinary-query fallback for an already installed static cache, so a bulk cache-read failure during replacement also fails binding; Data does not treat an old database snapshot as a successful replacement. Drain workers before replacement and retry setup or restart after correcting the failure.
 
 ```ruby
 # After hot-loading extensions, refresh the static cache:
