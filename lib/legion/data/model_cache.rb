@@ -83,6 +83,11 @@ module Legion
       def storage_key(key)
         database = @model.db
         identity = [database.database_type.to_s, *database.opts.values_at(:host, :port, :database, :user, :username, :search_path).map(&:to_s)]
+        host = database.opts[:host].to_s.downcase
+        if database.database_type == :sqlite || host.empty? || %w[localhost ::1 [::1]].include?(host) ||
+           host.start_with?('/') || /\A127(?:\.\d{1,3}){3}\z/.match?(host)
+          identity << Legion::Settings[:client][:hostname]
+        end
         identity << [::Process.pid, database.object_id] if database.database_type == :sqlite && [nil, '', ':memory:'].include?(database.opts[:database])
         if database.database_type == :postgres && Legion::Data::Rls::RLS_TABLES.include?(@model.table_name)
           identity << database.get(Sequel.function(:current_setting, 'app.current_tenant', true))

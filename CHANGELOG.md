@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.23] - 2026-12-30
+
+### Fixed
+- Include the existing client hostname in model-cache namespaces for SQLite and local/loopback database endpoints. Distinct hosts using the same local path and primary key no longer share rows; remote database identities remain shareable. TTL and the versioned row codec are unchanged.
+
 ## [1.11.22] - 2026-12-30
 
 ### Fixed

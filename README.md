@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.22 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.23 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -599,6 +599,8 @@ Database replacement is a separate model-binding operation. Sequel reloads an in
 # After hot-loading extensions, refresh the static cache:
 Legion::Data.reload_static_cache
 ```
+
+External model-cache keys for SQLite and local/socket/loopback database endpoints also include the existing `Legion::Settings[:client][:hostname]` inside the hashed namespace. Identical local paths and IDs on distinct hosts stay separate. Ordinary remote database keys retain their shared identity, TTL and row format.
 
 ### Query File Logging
 

@@ -90,6 +90,35 @@ RSpec.describe Legion::Data::ModelCache do
     expect(status.success?).to be(true), errors
   end
 
+  it 'isolates local connection metadata across hosts while preserving remote cache sharing' do
+    run_redis_model_script(script: <<~'RUBY')
+      require 'rspec/mocks/standalone'
+      Legion::Settings[:data][:cache][:ttl] = 60
+      Legion::Data.setup_cache
+      original_options = database.opts
+      database.synchronize do
+        # Only connection identity metadata is controlled; SQL still uses
+        # the owned fixture database and caching still uses actual Redis.
+        [[:sqlite, nil, false], [:postgres, '127.0.0.1', false], [:postgres, 'shared-db.example', true]].each_with_index do |(adapter, host, shared), index|
+          allow(database).to receive(:database_type).and_return(adapter)
+          allow(database).to receive(:opts).and_return(original_options.merge(database: 'same-local-path.db', host: host))
+          id = relationship.create(name: "host-scope-#{index}").id
+          Legion::Settings[:client][:hostname] = 'controlled-host-a'
+          first = relationship[id]
+          relationship.where(id: id).update(name: 'other-host-value')
+          Legion::Settings[:client][:hostname] = 'controlled-host-b'
+          second = relationship[id]
+          expected = shared ? first.name : 'other-host-value'
+          abort 'incorrect local/remote namespace boundary' unless second.instance_of?(relationship) && second.name == expected
+          abort 'native TTL changed' unless relationship.cache_ttl == 60
+          relationship.where(id: id).delete
+        end
+      end
+      Legion::Cache.shutdown
+      database.disconnect
+    RUBY
+  end
+
   it 'treats legacy strings and malformed typed rows as visible misses' do
     run_redis_model_script(script: <<~'RUBY')
       id = relationship.create(name: 'controlled-row').id
