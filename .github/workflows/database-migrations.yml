@@ -43,6 +43,8 @@ jobs:
       LEGION_DATA_DATABASE: legionio
     steps:
       - uses: actions/checkout@v4
+      - name: Install test Redis binary
+        run: sudo apt-get update && sudo apt-get install -y redis-server
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby == '4.0' && '4.0.5' || matrix.ruby }}

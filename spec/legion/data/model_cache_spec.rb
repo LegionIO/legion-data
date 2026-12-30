@@ -113,10 +113,10 @@ RSpec.describe Legion::Data::ModelCache do
         ->(copy) { copy[2] = 'wrong-key'; copy },
         ->(copy) { copy[3] = []; copy },
         ->(copy) { copy[4][id_index] = ['null']; copy },
-        ->(copy) { copy[4][id_index] = ['string', 'UTF-8', Base64.strict_encode64(id.to_s)]; copy },
+        ->(copy) { copy[4][id_index] = ['string', 'UTF-8', [id.to_s].pack('m0')]; copy },
         ->(copy) { copy[4][active_index] = ['scalar', 1]; copy },
-        ->(copy) { copy[4][created_index] = ['string', 'UTF-8', Base64.strict_encode64('not-a-time')]; copy },
-        ->(copy) { copy[4][name_index] = ['string', 'UTF-8', Base64.strict_encode64("\xFF".b)]; copy }
+        ->(copy) { copy[4][created_index] = ['string', 'UTF-8', ['not-a-time'].pack('m0')]; copy },
+        ->(copy) { copy[4][name_index] = ['string', 'UTF-8', ["\xFF".b].pack('m0')]; copy }
       ]
       mutations.each do |mutation|
         copy = Legion::JSON.load(Legion::JSON.dump(payload))

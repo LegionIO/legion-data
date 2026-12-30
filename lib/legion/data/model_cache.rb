@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'base64'
 require 'date'
 require 'digest'
 require 'time'
@@ -100,8 +99,8 @@ module Legion
         case value
         when nil then ['null']
         when Integer, true, false then ['scalar', value]
-        when Sequel::SQL::Blob then ['blob', Base64.strict_encode64(value)]
-        when String then ['string', value.encoding.name, Base64.strict_encode64(value)]
+        when Sequel::SQL::Blob then ['blob', [value].pack('m0')]
+        when String then ['string', value.encoding.name, [value].pack('m0')]
         when Time
           text = value.iso8601(9)
           parsed = Time.iso8601(text)
@@ -130,7 +129,7 @@ module Legion
         when 'blob'
           raise ArgumentError, 'Invalid binary field' unless field.size == 2 && field[1].is_a?(String)
 
-          Sequel.blob(Base64.strict_decode64(field[1]))
+          Sequel.blob(field[1].unpack1('m0'))
         when 'time', 'datetime'
           decode_datetime(field)
         else
@@ -141,7 +140,7 @@ module Legion
       def decode_string(field)
         raise ArgumentError, 'Invalid string field' unless field.size == 3 && field[1].is_a?(String) && field[2].is_a?(String)
 
-        Base64.strict_decode64(field[2]).force_encoding(Encoding.find(field[1]))
+        field[2].unpack1('m0').force_encoding(Encoding.find(field[1]))
       end
 
       def decode_datetime(field)
