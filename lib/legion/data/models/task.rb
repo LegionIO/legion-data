@@ -128,6 +128,7 @@ module Legion
         # Tasker owns the historical schema migration. Load its shared model
         # only after that migration, and bind recovery to this Task database.
         def self.restore_delayed_dispatch_backups!(**)
+          Legion::Data::Models.validate_shared_binding!(model: self)
           require 'legion/data/tasker/delayed_dispatch_backup'
           Legion::Data::Model::TaskerDelayedDispatchBackup.restore!
         end

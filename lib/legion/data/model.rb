@@ -45,8 +45,8 @@ module Legion
 
         # Extension owners call this after their registered migrations run.
         def load_extension(path:, namespace:, **)
+          validate_shared_binding!(model: Legion::Data::Model::Extension)
           database = Legion::Data::Connection.sequel
-          raise Sequel::Error, 'Shared Data is not connected' unless database
 
           ::Sequel::Model.db = database
           Dir.glob(File.join(path, '**', '*.rb')).each { |file| require file }
@@ -64,11 +64,19 @@ module Legion
             models.concat(model.subclasses)
             next unless model.name&.start_with?(prefix) && model.has_dataset?
 
-            model.set_dataset(database.dataset.clone(model.dataset.opts))
-            model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+            bind_model(model: model, database: database, options: model.dataset.opts)
             loaded << model.name
           end
           loaded.sort
+        end
+
+        def validate_shared_binding!(model:, **)
+          database = Legion::Data::Connection.sequel
+          unless database.equal?(@model_database) && model.db.equal?(database) && Legion::Settings[:data][:models][:loaded]
+            raise Sequel::Error, 'Core models must be loaded on the current shared database'
+          end
+
+          true
         end
 
         def load_sequel_model(model)
@@ -96,12 +104,16 @@ module Legion
           @model_database = nil
           ::Sequel::Model.db = database
           @pending_bindings.each do |model, options|
-            model.set_dataset(database.dataset.clone(options))
-            # Sequel caches association datasets independently of the model.
-            model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+            bind_model(model: model, database: database, options: options)
           end
           @pending_bindings = nil
           @model_database = database
+        end
+
+        def bind_model(model:, database:, options:, **)
+          model.set_dataset(database.dataset.clone(options))
+          # Sequel caches association datasets independently of the model.
+          model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
         end
 
         def shared_bindings

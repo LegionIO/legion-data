@@ -18,6 +18,7 @@ module Legion
           include Legion::Logging::Helper
 
           def restore!(**)
+            Legion::Data::Models.validate_shared_binding!(model: Legion::Data::Model::Task)
             database = Legion::Data::Model::Task.db
             # Requiring again does not rebind a named model. Bind before every
             # recovery, including a fresh connection without the Tasker table.
@@ -41,10 +42,18 @@ module Legion
             unexpected = (canonical.keys | original.keys) - model.columns
             raise ArgumentError, "Cannot roll back task #{task_id} without columns #{unexpected.join(', ')}" unless unexpected.empty?
 
-            selected = model.where(id: task_id, status: 'task.delayed').where(canonical)
-            raise ArgumentError, "Cannot roll back changed or missing task #{task_id}" unless selected.update(original) == 1
+            selected = model.where(id: task_id, status: 'task.delayed')
+            restored = selected.where(canonical).update(original) == 1
+            expected = canonical.merge(original)
+            raise ArgumentError, "Cannot roll back changed or missing task #{task_id}" unless restored || selected.where(expected).any?
 
-            backup.delete
+            receipt = where(task_id: task_id, original_values: backup[:original_values], canonical_values: backup[:canonical_values])
+                      .where(selected.where(expected).exists)
+            if db.table_exists?(:task_dispatches)
+              dispatched = model.where(Sequel[:tasks][:id] => task_id).join(:task_dispatches, task_id: Sequel[:tasks][:id]).exists
+              receipt = receipt.exclude(dispatched)
+            end
+            raise ArgumentError, "Cannot remove changed or dispatched backup for task #{task_id}" unless receipt.delete == 1
           end
 
           def backup_values(values:, **)

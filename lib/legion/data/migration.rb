@@ -12,6 +12,8 @@ module Legion
         include Legion::Logging::Helper
 
         def migrate_extension(path:, namespace:, name:, target: nil, **)
+          return if Dir.glob(File.join(path, '*.rb')).empty?
+
           options = target.nil? ? {} : { target: target }
           Extension.new(path, namespace.to_s, name, **options).run
         end

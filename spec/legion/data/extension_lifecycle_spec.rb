@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'tmpdir'
 
 RSpec.describe 'Native shared extension lifecycle' do
   around do |example|
@@ -47,6 +48,68 @@ RSpec.describe 'Native shared extension lifecycle' do
     expect(migrate_owner(target: 0)).to eq(0)
     expect(receipt.refresh.values).to include(id: id, schema_version: 0, active: false)
     expect(model.where(namespace: receipt.namespace).count).to eq(1)
+  end
+
+  it 'leaves receipts and schema untouched for owners without migration files and accepts unrelated context' do
+    before = Legion::Data::Model::Extension.count
+    Dir.mktmpdir('data-empty-migrations') do |directory|
+      [directory, File.join(directory, 'absent')].each do |path|
+        expect(Legion::Data::Migration.migrate_extension(path: path, namespace: 'EmptyOwner', name: 'empty', correlation_id: 'context')).to be_nil
+      end
+    end
+    expect(Legion::Data::Model::Extension.count).to eq(before)
+    expect(Legion::Data::Migration.migrate_extension(path: File.expand_path('../../fixtures/extension/migrations', __dir__),
+                                                     namespace: 'Legion::Extensions::NativeOwnerFixture', name: 'native_owner_fixture',
+                                                     correlation_id: 'context')).to eq(1)
+  end
+
+  it 'rejects ambiguous namespace receipts without selecting or rewriting either history' do
+    model = Legion::Data::Model::Extension
+    namespace = 'Legion::Extensions::NativeOwnerFixture'
+    model.insert(name: 'native_owner_fixture', namespace: namespace, schema_version: 0, active: false)
+    model.insert(name: 'old_name', namespace: namespace, schema_version: 1, active: true)
+    before = model.where(namespace: namespace).order(:id).naked.all
+    expect { migrate_owner }.to raise_error(Sequel::Migrator::Error, /Multiple migration receipts/)
+    expect(model.where(namespace: namespace).order(:id).naked.all).to eq(before)
+    expect(Legion::Data.connection.table_exists?(:native_owner_widgets)).to be(false)
+  end
+
+  it 'refuses partial core reconnects before owner binding, journal changes or schema writes' do
+    migrate_owner
+    load_owner
+    widget = Legion::Data::Model::ExtensionFixture::Widget
+    widget.create(value: 'original')
+    first = Legion::Data.connection
+    second = Sequel.sqlite(keep_reference: false)
+    @databases << second
+    Sequel::Migrator.run(second, File.expand_path('../../../lib/legion/data/migrations', __dir__))
+    Legion::Data::Connection.sequel = second
+    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect(widget.db).to equal(first)
+    expect(second.table_exists?(:native_owner_widgets)).to be(false)
+    expect(second[:extensions].where(namespace: 'Legion::Extensions::NativeOwnerFixture').count).to eq(0)
+
+    # A core class alone can have changed datasets before the full lifecycle
+    # completes. Its current db is not sufficient evidence of coherent setup.
+    Legion::Data::Model::Extension.set_dataset(second[:extensions])
+    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    second.rename_table(:functions, :unavailable_functions)
+    expect { Legion::Data::Models.load }.to raise_error(Sequel::DatabaseError)
+    expect(Legion::Data::Model::Extension.db).to equal(second)
+    expect(Legion::Settings[:data][:models][:loaded]).to be(false)
+    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect(second.table_exists?(:native_owner_widgets)).to be(false)
+    expect(second[:extensions].where(namespace: 'Legion::Extensions::NativeOwnerFixture').count).to eq(0)
+    expect(widget.db).to equal(first)
+    second.rename_table(:unavailable_functions, :functions)
+    Legion::Data::Models.load
+    migrate_owner
+    load_owner
+    expect(widget.db).to equal(second)
+    expect(widget.count).to eq(0)
   end
 
   it 'rebinds required and previously loaded optional names without changing their owner or leaking old rows' do
@@ -168,6 +231,22 @@ RSpec.describe Legion::Data::Model::Task, 'delayed reads on the configured suite
     rows = described_class.pending_delayed(now: now, limit: 10_000, default_delay: 60, stopped_parent_statuses: [])
     expect(rows.map { |row| row[:id] }).to include(due.id, fallback.id)
     expect(rows.map { |row| row[:id] }).not_to include(future.id)
+  ensure
+    described_class.where(id: ids).delete if ids
+  end
+
+  it 'accepts supported legacy numeric-string delays and keeps ordinary fleet rows across tenants' do
+    now = Time.now
+    ids = %w[tenant-one tenant-two].map do |tenant|
+      described_class.insert(status: 'task.delayed', created: now - 120, payload: '{"delay":"30.5"}', tenant_id: tenant)
+    end
+    future = described_class.insert(status: 'task.delayed', created: now, payload: '{"delay":"3600"}', tenant_id: 'tenant-three')
+    ids << future
+    reservation = described_class.insert(status: 'task.dispatching', created: now - 120, task_delay: 0, idempotency_key: 'held')
+    ids << reservation
+    rows = described_class.pending_delayed(now: now, limit: 10_000, default_delay: 60, stopped_parent_statuses: [])
+    expect(rows.map { |row| row[:id] }).to include(*ids.first(2))
+    expect(rows.map { |row| row[:id] }).not_to include(future, reservation)
   ensure
     described_class.where(id: ids).delete if ids
   end

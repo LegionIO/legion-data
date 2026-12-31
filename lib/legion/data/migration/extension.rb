@@ -14,7 +14,6 @@ module Legion
           @path = path
           @extension = extension
           @lex_name = lex_name
-          schema_dataset
           super(Legion::Data::Connection.sequel, path, opts)
         end
 
@@ -28,12 +27,17 @@ module Legion
 
         def schema_dataset(**)
           model = Legion::Data::Model::Extension
-          raise Sequel::Error, 'Extension model is not bound to the current shared database' unless model.db.equal?(Legion::Data::Connection.sequel)
+          Legion::Data::Models.validate_shared_binding!(model: model)
 
           dataset = model.where(namespace: @extension).naked
-          return dataset if dataset.any?
-
-          model.insert(active: true, namespace: @extension, name: @lex_name)
+          case dataset.limit(2).count
+          when 0
+            model.insert(active: true, namespace: @extension, name: @lex_name)
+          when 1
+            # Keep the historical receipt, including its original name and ID.
+          else
+            raise Sequel::Migrator::Error, "Multiple migration receipts for extension namespace #{@extension}"
+          end
           dataset
         end
         alias ds schema_dataset

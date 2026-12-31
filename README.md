@@ -51,11 +51,22 @@ path is its `data/models` directory; namespace identifies its actual model modul
 `extensions.schema_version` row, IDs, flags and namespace; `target:` supports the
 same native rollback. `Migration::Extension` is the native IntegerMigrator class
 for infrastructure callers that require its existing `run`/`is_current?` contract.
+It replaces the implementation historically owned by
+`Legion::Extensions::Data::Migrator` in the Host gem. The coordinated Host cutover
+uses that same canonical class and delegates its migrate/load lifecycle to Data;
+older Host releases retain their own implementation until upgraded. Data does
+not patch those released classes or run a second migration path automatically.
 No second journal or table is created. Loading models returns their qualified
 names and binds all loaded models in that namespace to the current shared store,
 including optional models previously loaded from a separate owner directory.
 Missing required schema raises; optional-table declarations remain their owner's
 native Sequel responsibility. Reconnects require the same explicit owner lifecycle.
+Both migration and model loading refuse a partial core reconnect before changing
+owner datasets or receipts. Owners without any `*.rb` migration files receive nil
+from `migrate_extension`, including when their directory is absent; no receipt is
+created. Nonempty directories retain native Sequel migration validation.
+Multiple existing receipt rows for one namespace fail before migration writes;
+Data does not choose an arbitrary version, rewrite rows or change journal keys.
 
 For local named models, the existing `Model::Local.on` now defaults to the active
 `Data::Local` connection. Declare a genuine static model using the established
@@ -368,6 +379,11 @@ database, preserving injected named model namespaces:
 
 Bounded lookups accept a zero limit and reject negative limits. They do not claim,
 publish, retry or mutate work. Tasker retains decoding and dispatch policy.
+`pending_delayed` reads ordinary `task.delayed` fleet work across tenants. The old
+Synapse-specific dispatching reservation branch and its special relationship-only
+tenant filter are intentionally absent; Tasker holds unsupported relationship
+types before mutation or publication. MySQL JSON delay strings are unquoted before
+arithmetic so supported legacy values such as `"30.5"` remain numeric delays.
 
 Historical Tasker delayed-dispatch recovery uses
 `Legion::Data::Model::Task.restore_delayed_dispatch_backups!`, returning
@@ -382,7 +398,15 @@ an unmigrated replacement database raises instead of reading an old connection.
 Only unchanged delayed tasks matching their saved canonical values are restored.
 Missing columns, changed/missing tasks and historical pending-dispatch markers
 raise. Each conditional restore checks its actual affected-row count before
-deleting that row's backup; real write errors propagate. Data adds no transaction,
+deleting that row's backup; real write errors propagate. If deletion fails after a
+successful task update, a subsequent invocation accepts only the exact saved
+post-update values (`canonical.merge(original)`), retaining any canonical-only
+fields rather than guessing omitted values. Backup deletion itself checks the
+unchanged receipt, delayed task state and lack of dispatch references. Conflicting
+state leaves the receipt intact. Missing payload fields retain their native
+`KeyError`; no error translation is added. Deadline parsing retains the original
+writer's local-time normalization and supported stored shape.
+Data adds no transaction,
 lock or recovery protocol. The original migration engine retains its existing
 behavior. Payload bytes and IDs are retained; this operation neither converts
 new work nor publishes tasks.
@@ -954,7 +978,11 @@ Legion::Data::Migration.migrate(Legion::Data::Connection.sequel)
 git clone https://github.com/LegionIO/legion-data
 cd legion-data
 bundle install
-bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+mkdir -p tmp
+test_home="$(mktemp -d)"
+env HOME="$test_home" RBENV_ROOT="${RBENV_ROOT:-$HOME/.rbenv}" LEGION_DNS_BOOTSTRAP=false \
+  bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt \
+  > tmp/rspec_console.log 2>&1
 bundle exec rubocop -A   # zero offenses expected
 ```
 
@@ -968,7 +996,11 @@ drop uniquely named databases and apply the real chain through 139 before exerci
 Intentionally SQLite-specific unit fixtures and local cognitive storage remain SQLite.
 
 Always use a fresh temporary `HOME`, `LEGION_DNS_BOOTSTRAP=false`, and the real `RBENV_ROOT`
-when using rbenv. SQLite test setup deletes its database under HOME.
+when using rbenv. The native spec helper additionally selects its own suite-owned
+temporary HOME and disables DNS bootstrap before loading Settings, including for
+ordinary `bundle exec rspec`. Workstation configuration cannot install static-cache
+plugins into the suite at boot; explicit static-cache examples still exercise the
+real enabled behavior. SQLite test setup deletes only its suite-owned test database.
 
 The existing `ci.yml` workflow retains its jobs, including PostgreSQL 16 with pgvector.
 The additional `database-migrations.yml` covers SQLite and PostgreSQL 17/pgvector on

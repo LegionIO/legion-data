@@ -10,6 +10,14 @@
 ### Changed
 - Default the existing named local model `.on` scope to Data's active local connection while preserving explicit legacy connection arguments and captured scopes.
 
+### Fixed
+- Resume historical backup cleanup only when the task exactly matches the saved post-restore state, including canonical-only fields; condition backup deletion on unchanged receipt bytes, task state and absence of dispatch references. Real update/delete failures still propagate.
+- Reject partial shared reconnects before extension migration, model binding or backup restoration. Reuse one native model-binding implementation for base and extension models.
+- Skip extension migration calls for missing or empty migration directories without creating a journal receipt. Keep trailing keyword context support and remove the redundant initial journal read.
+- Refuse ambiguous extension namespaces with multiple journal receipts before changing schema or history; keep existing receipt IDs, names, flags and version keys intact.
+- Unquote legacy JSON delay strings for MySQL arithmetic, retaining supported numeric-string inputs as well as JSON numbers. Ordinary delayed fleet reads remain independent of the removed Synapse-only reservation/tenant branch.
+- Isolate ordinary RSpec bootstrap in its own temporary HOME with DNS bootstrap disabled before Settings loads; preserve explicit native static-cache coverage without importing workstation configuration.
+
 ## [1.11.23] - 2026-12-30
 
 ### Fixed
