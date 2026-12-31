@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.23 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.24 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -32,6 +32,38 @@ The schema is portable by default across SQLite, MySQL, and PostgreSQL. PostgreS
 The shared database starts in this order: **connect → run migrations → load models → mark Data connected**. Cache setup and local storage setup follow. Application code uses the models registered by that lifecycle; model declarations must not be loaded before their tables are migrated.
 
 A table belongs to the component that creates and maintains its schema. A reference in an existing helper does not establish ownership. Before adding a model, identify the owning migration and its supported adapters. A PostgreSQL-only migration does not create its table on SQLite or MySQL.
+
+Extension owners explicitly run their existing numbered migration directory after
+`Legion::Data.setup_global`, then load their static named models:
+
+```ruby
+Legion::Data::Migration.migrate_extension(
+  path: owner_migrations_path, namespace: 'Legion::Extensions::Github', name: 'github'
+)
+Legion::Data::Models.load_extension(
+  path: owner_models_path, namespace: 'Legion::Data::Model::Github'
+)
+```
+
+These paths belong to the installed owner, rather than request input. The model
+path is its `data/models` directory; namespace identifies its actual model module
+(a qualified String or already-loaded Module). Migrations retain the existing
+`extensions.schema_version` row, IDs, flags and namespace; `target:` supports the
+same native rollback. `Migration::Extension` is the native IntegerMigrator class
+for infrastructure callers that require its existing `run`/`is_current?` contract.
+No second journal or table is created. Loading models returns their qualified
+names and binds all loaded models in that namespace to the current shared store,
+including optional models previously loaded from a separate owner directory.
+Missing required schema raises; optional-table declarations remain their owner's
+native Sequel responsibility. Reconnects require the same explicit owner lifecycle.
+
+For local named models, the existing `Model::Local.on` now defaults to the active
+`Data::Local` connection. Declare a genuine static model using the established
+`Data::Local.model(:owned_table)` superclass after its registered migrations run,
+extend `Model::Local`, and call `.on` without passing database handles. It retains
+native dataset methods and returns plain rows. Existing explicit `database:` calls
+and already-captured scopes retain their original behavior. No transaction,
+callback, store-token or locking API is added.
 
 ### Model-backed Table Access
 
@@ -321,6 +353,39 @@ The existing model idempotency API is unchanged:
 
 These helpers do not promise concurrent deduplication or permanent execution identity.
 Frozen timestamp payloads are canonicalized without mutation.
+
+The native Tasker read contracts return plain data on the receiving model's own
+database, preserving injected named model namespaces:
+
+- `Function.runner_function(runner_class:, function:, **)` returns a routing row or nil.
+- `Relationship.task_targets(trigger_id:, **)` returns ordered active remote targets.
+- `Task.delayed_with_targets(**)` returns the existing delayed-task routing projection.
+- `Task.pending_delayed(now:, limit:, default_delay:, stopped_parent_statuses:, **)`
+  returns bounded due or cancelled/stopped-parent rows, including parent status.
+- `Task.purge_candidates(cutoff:, statuses:, limit:, **)` returns ordered task IDs,
+  excluding references in existing `schedule_logs` and `schedule_occurrences` tables
+  before applying the limit. It performs no deletion.
+
+Bounded lookups accept a zero limit and reject negative limits. They do not claim,
+publish, retry or mutate work. Tasker retains decoding and dispatch policy.
+
+Historical Tasker delayed-dispatch recovery uses
+`Legion::Data::Model::Task.restore_delayed_dispatch_backups!`, returning
+`{ restored: count }`. It accepts no database connection. Run it only after
+Tasker's original extension schema migrations have created the backup table.
+The named `Legion::Data::Model::TaskerDelayedDispatchBackup` model belongs to
+Data, while those immutable migrations retain their table and version receipts.
+Its source is under `legion/data/tasker/` because this extension-owned table is
+not part of Data's eager base schema. Data-alone startup needs no Tasker table.
+Recovery binds the model to the current Task database on every invocation;
+an unmigrated replacement database raises instead of reading an old connection.
+Only unchanged delayed tasks matching their saved canonical values are restored.
+Missing columns, changed/missing tasks and historical pending-dispatch markers
+raise. Each conditional restore checks its actual affected-row count before
+deleting that row's backup; real write errors propagate. Data adds no transaction,
+lock or recovery protocol. The original migration engine retains its existing
+behavior. Payload bytes and IDs are retained; this operation neither converts
+new work nor publishes tasks.
 
 Migration 139 supplies the previously unprovisioned `task_logs` table and the normal model
 loader registers `Legion::Data::Model::TaskLog`. Both `TaskLog.create` and `TaskLog.insert`

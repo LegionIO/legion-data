@@ -43,6 +43,34 @@ module Legion
           files.each { |file| load_sequel_model(file) }
         end
 
+        # Extension owners call this after their registered migrations run.
+        def load_extension(path:, namespace:, **)
+          database = Legion::Data::Connection.sequel
+          raise Sequel::Error, 'Shared Data is not connected' unless database
+
+          ::Sequel::Model.db = database
+          Dir.glob(File.join(path, '**', '*.rb')).each { |file| require file }
+          owner = if namespace.is_a?(Module)
+                    namespace
+                  else
+                    namespace.to_s.split('::').reject(&:empty?).inject(Object) do |scope, name|
+                      scope.const_get(name, false)
+                    end
+                  end
+          prefix = "#{owner.name}::"
+          models = ::Sequel::Model.subclasses.dup
+          loaded = []
+          models.each do |model|
+            models.concat(model.subclasses)
+            next unless model.name&.start_with?(prefix) && model.has_dataset?
+
+            model.set_dataset(database.dataset.clone(model.dataset.opts))
+            model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+            loaded << model.name
+          end
+          loaded.sort
+        end
+
         def load_sequel_model(model)
           log.debug("Trying to load #{model}.rb")
           require "legion/data/models/#{model}"

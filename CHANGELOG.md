@@ -1,5 +1,15 @@
 # Legion::Data Changelog
 
+## [1.11.24] - 2026-12-31
+
+### Added
+- Own the named Tasker delayed-dispatch backup model and guarded historical restore through `Task.restore_delayed_dispatch_backups!`. Preserve task and backup identities, exact payloads and conditional-write conflict checks without accepting database connections or adding transactions and locks. Tasker's published migrations retain table creation and their original schema receipts.
+- Move extension integer migrations into native `Migration::Extension`, preserving `extensions.schema_version`, original namespace/name receipts and inherited Sequel migration behavior. Add explicit `migrate_extension` and `Models.load_extension` entry points for owner-declared paths and named models, including reconnects.
+- Provide self-bound Function, Relationship and Task lookups for routing, delayed work and bounded purge candidates. Keep original activation, cancellation, due-time and existing schedule-reference rules; return plain rows or IDs.
+
+### Changed
+- Default the existing named local model `.on` scope to Data's active local connection while preserving explicit legacy connection arguments and captured scopes.
+
 ## [1.11.23] - 2026-12-30
 
 ### Fixed
