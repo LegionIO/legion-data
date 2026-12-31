@@ -4,9 +4,13 @@ require 'legion/logging/helper'
 require 'legion/data/version'
 require 'legion/data/settings'
 require 'sequel'
+require 'sequel/model'
+require 'sequel/plugins/static_cache'
+require 'legion/data/static_cache_rows'
 
 require 'legion/data/connection'
 require 'legion/data/model'
+require 'legion/data/model_cache'
 require 'legion/data/migration'
 require_relative 'data/local'
 require_relative 'data/spool'
@@ -89,8 +93,8 @@ module Legion
         cache_settings = Legion::Settings[:data][:cache]
         setup_static_cache if cache_settings[:static_cache]
         setup_external_cache if cache_settings[:auto_enable] && defined?(::Legion::Cache)
-      rescue StandardError => e
-        handle_exception(e, level: :error, operation: :setup_cache)
+      rescue Sequel::DatabaseError, Sequel::PoolTimeout, IOError => e
+        handle_exception(e, level: :warn, operation: :setup_cache)
       end
 
       def connection_setup
@@ -195,35 +199,32 @@ module Legion
       end
 
       def setup_static_cache
-        [Model::Extension, Model::Runner, Model::Function].each do |model|
-          model.plugin :static_cache
+        models = [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function]
+        loaded = models.count do |model|
+          next false unless refresh_static_cache(model: model, optional: true)
+
           log.debug("StaticCache enabled for #{model}")
-        rescue StandardError => e
-          handle_exception(e, level: :warn, operation: :setup_static_cache, model: model.to_s)
+          true
         end
-        log.info 'Legion::Data static cache loaded'
+        log.info "Legion::Data static cache loaded models=#{loaded}/#{models.size}"
       end
 
       def reload_static_cache
-        [Model::Extension, Model::Runner, Model::Function].each do |model|
-          model.load_cache if model.respond_to?(:load_cache)
+        [Legion::Data::Model::Extension, Legion::Data::Model::Runner, Legion::Data::Model::Function].each do |model|
+          refresh_static_cache(model: model) if model.plugins.include?(Sequel::Plugins::StaticCache) || Legion::Settings[:data][:cache][:static_cache]
         end
         log.info 'Legion::Data static cache reloaded'
       end
 
       def setup_external_cache
-        ttl = Legion::Settings[:data][:cache][:ttl]
-        {
-          Model::Relationship => 10,
-          Model::Node         => 10,
-          Model::Setting      => ttl
-        }.each do |model, model_ttl|
-          model.plugin :caching, ::Legion::Cache, ttl: model_ttl
-          log.debug("Caching enabled for #{model} (ttl: #{model_ttl})")
+        [Legion::Data::Model::Relationship, Legion::Data::Model::Node, Legion::Data::Model::Setting].each do |model|
+          store = Legion::Data::ModelCache.new(model: model, store: Legion::Cache)
+          model.plugin :caching, store, ttl: Legion::Settings[:data][:cache][:ttl]
+          log.debug("Caching enabled for #{model} (ttl: #{Legion::Settings[:data][:cache][:ttl]})")
         rescue StandardError => e
-          handle_exception(e, level: :warn, operation: :setup_external_cache, model: model.to_s, ttl: model_ttl)
+          handle_exception(e, level: :warn, operation: :setup_external_cache, model: model.to_s, ttl: Legion::Settings[:data][:cache][:ttl])
         end
-        log.info 'Legion::Data external cache connected'
+        log.info 'Legion::Data external cache setup finished'
       end
 
       def shutdown
@@ -234,6 +235,24 @@ module Legion
       end
 
       private
+
+      def refresh_static_cache(model:, optional: false)
+        if model.plugins.include?(Sequel::Plugins::StaticCache)
+          model.load_cache
+          return true
+        end
+
+        rows = model.dataset.all.freeze
+      rescue Sequel::DatabaseError, Sequel::PoolTimeout => e
+        raise unless optional
+
+        handle_exception(e, level: :warn, operation: :setup_static_cache, model: model.to_s)
+        false
+      else
+        # Installation reuses these rows instead of issuing a second query.
+        Legion::Data::StaticCacheRows.install(model: model, rows: rows)
+        true
+      end
 
       def skip_migrations?
         # Check auto_migrate setting

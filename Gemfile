@@ -8,6 +8,7 @@ settings_path = File.expand_path('../legion-settings', __dir__)
 gem 'legion-settings', path: settings_path if File.directory?(settings_path)
 
 group :test do
+  gem 'legion-cache', '>= 1.4.7'
   gem 'legion-crypt', '>= 1.6.2'
   gem 'rake'
   gem 'rspec'

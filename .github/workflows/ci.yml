@@ -13,6 +13,40 @@ jobs:
     permissions:
       contents: read
     uses: LegionIO/.github/.github/workflows/ci.yml@e0fc7364b73f446d4cb9bdc162a66ed34bf0daa7
+    with:
+      run-rspec: false
+
+  ci-rspec:
+    name: "ci / RSpec (Ruby ${{ matrix.ruby }})"
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.4', '4.0']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test Redis binary
+        run: sudo apt-get update && sudo apt-get install -y redis-server
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby == '4.0' && '4.0.5' || matrix.ruby }}
+          bundler-cache: true
+      - name: Run full RSpec with owned Redis fixtures
+        env:
+          HOME: ${{ runner.temp }}/legion-data-rspec-home
+          LEGION_DNS_BOOTSTRAP: "false"
+        run: |
+          mkdir -p "$HOME" tmp
+          bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt > tmp/rspec_console.log 2>&1
+      - name: Upload RSpec results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rspec-${{ matrix.ruby }}
+          path: tmp/rspec_*
 
   ci-postgres:
     name: "RSpec (PostgreSQL)"
@@ -36,6 +70,8 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - name: Install test Redis binary
+        run: sudo apt-get update && sudo apt-get install -y redis-server
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
@@ -93,7 +129,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/stale.yml@main
 
   release:
-    needs: [ci, ci-postgres, lint]
+    needs: [ci, ci-rspec, ci-postgres, lint]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

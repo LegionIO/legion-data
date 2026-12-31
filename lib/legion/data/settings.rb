@@ -155,7 +155,7 @@ module Legion
       def self.cache
         {
           connected:    false,
-          auto_enable:  Legion::Settings[:cache][:connected],
+          auto_enable:  true,
           static_cache: false,
           ttl:          60
         }

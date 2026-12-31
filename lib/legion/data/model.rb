@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/data/connection'
 
 module Legion
   module Data
@@ -25,11 +26,14 @@ module Legion
              llm/message_inference_metric llm/context_accounting_event
              llm/tool_call llm/tool_call_attempt
              llm/conversation_compaction llm/policy_evaluation
-             llm/security_event llm/registry_event]
+             llm/security_event llm/registry_event
+             llm/skill_event]
         end
 
         def load(**)
           log.info 'Loading Legion::Data::Models'
+          Legion::Settings[:data][:models][:loaded] = false
+          bind_database(database: Legion::Data::Connection.sequel)
           @loaded_models ||= []
           require_sequel_models
           Legion::Settings[:data][:models][:loaded] = true
@@ -48,6 +52,42 @@ module Legion
         rescue LoadError => e
           handle_exception(e, level: :fatal, operation: :load_sequel_model, model: model)
           raise e unless Legion::Settings[:data][:models][:continue_on_load_fail]
+        end
+
+        private
+
+        # A reload replaces the connection while Ruby keeps the named model
+        # classes. Only this gem's tables have migrated at this point. Each
+        # extension binds its own models after its migrations have run.
+        def bind_database(database:)
+          return if database.nil? || database.equal?(@model_database)
+
+          # A schema error can interrupt set_dataset after it has already
+          # switched the class. Keep the complete set for the next setup.
+          @pending_bindings ||= shared_bindings
+          @model_database = nil
+          ::Sequel::Model.db = database
+          @pending_bindings.each do |model, options|
+            model.set_dataset(database.dataset.clone(options))
+            # Sequel caches association datasets independently of the model.
+            model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+          end
+          @pending_bindings = nil
+          @model_database = database
+        end
+
+        def shared_bindings
+          return {} unless @model_database
+
+          root = File.join(__dir__, 'models', '')
+          models = ::Sequel::Model.subclasses
+          models.each_with_object({}) do |model, bindings|
+            models.concat(model.subclasses)
+            next unless model.name&.start_with?('Legion::Data::') && model.has_dataset? && model.db.equal?(@model_database)
+            next unless ::Object.const_source_location(model.name)&.first&.start_with?(root)
+
+            bindings[model] = model.dataset.opts
+          end
         end
       end
     end

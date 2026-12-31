@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.13 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.23 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -42,6 +42,30 @@ A table belongs to the component that creates and maintains its schema. A refere
 - Keep model instances within database operations. Return plain Hashes across module boundaries, using `.values` or an explicit result Hash.
 
 Migrations and database infrastructure still need direct Sequel database operations for schema changes, connection setup, and adapter/session management. Those operations are distinct from application-table reads and writes.
+
+### Apollo writes
+
+Data 1.11.18 adds write operations to the existing named Apollo models. Install this version before upgrading callers that require these methods; no schema change is needed.
+
+```ruby
+Legion::Data::Model::Apollo::Entry.where(id: entry_id, status: 'candidate')
+  .reinforce(boost: 0.05, count_access: true, updated_at: Time.now)
+
+Legion::Data::Model::Apollo::Expertise.update_batch(
+  rows: [{ id: expertise_id, entry_count: 4, proficiency: 0.7 }],
+  started: scan_started_at, at: scan_started_at
+)
+Legion::Data::Model::Apollo::Expertise.insert_missing(
+  rows: [{ agent_id: 'agent-a', domain: 'ruby', entry_count: 4, proficiency: 0.7 }],
+  at: scan_started_at
+)
+```
+
+`reinforce` preserves the receiver's filters and returns its affected row count. One update adds to stored confidence with a 1.0 cap and optionally increments stored access count. Extra column attributes, including embedding metadata, are written in the same statement; they cannot replace confidence or access count.
+
+`update_batch` returns the affected count and updates only the supplied IDs and changed count/proficiency fields. It refreshes activity on selected rows, including unchanged rows, only when stored activity is no newer than `started` or is null. Existing receiver filters still apply. The caller selects the intended row when historical agent/domain duplicates exist and retains aggregation and shutdown decisions.
+
+`insert_missing` returns nil and inserts a batch with one statement that checks each agent/domain pair against current storage. A pair that arrived after the caller's read remains untouched. The existing nonunique pair index is unchanged: this operation does not promise uniqueness between simultaneous insert statements or remove historical duplicates. Callers supply bounded batches and a shared `at` timestamp.
 
 ### Settings
 
@@ -177,6 +201,12 @@ Legion::Data.shutdown
 ### Database Shutdown
 
 `Legion::Data.shutdown` disconnects the shared connection, closes the query log, and marks Data as disconnected. It does not cancel in-flight SQL — configure database statement timeouts separately to bound query execution. To resume work, call `Legion::Data.setup`; it creates a new connection.
+
+Drain workers before replacing the database. During setup, Data loads its
+models after migration and moves shared datasets and cached associations to
+the new connection. Extension models follow their own migration lifecycle.
+Reacquire rows and datasets after a reload. A previously saved Ruby instance
+can still contain data from the old store.
 
 ### Model Associations
 
@@ -512,7 +542,7 @@ Defaults are registered when the library loads; runtime consumers read the curre
     },
     "cache": {
       "connected": false,
-      "auto_enable": false,
+      "auto_enable": true,
       "static_cache": false,
       "ttl": 60
     }
@@ -536,17 +566,41 @@ When Vault is connected, credentials are fetched dynamically from `database/cred
 
 ### Caching
 
-Two independent caching tiers, both disabled by default:
+Two independent caching tiers. External-cache setup is enabled by default; the in-process static cache remains disabled by default:
 
 | Tier | Setting | Models | Backend |
 |------|---------|--------|---------|
 | **StaticCache** | `data.cache.static_cache: true` | Extension, Runner, Function | In-process frozen Ruby hash |
 | **External Cache** | `data.cache.auto_enable: true` + `Legion::Cache` | Relationship, Node, Setting | Redis/Memcached/Memory |
 
+`data.cache.auto_enable` defaults to literal `true`, independent of whether Cache was connected when Data settings loaded. Explicit `false` remains an opt-out. A missing optional Cache library leaves ordinary model queries available. A configured true value requests cache setup; it does not confirm a connection or cache hit.
+
+All three external-cache models read `Legion::Settings[:data][:cache][:ttl]` directly during cache setup. The existing default is 60 seconds; Node and Relationship previously used a fixed 10 seconds. For a 30-second override, configure:
+
+```json
+{ "data": { "cache": { "ttl": 30 } } }
+```
+
+Repeat cache setup after changing the setting. Zero is passed through to Sequel without a fallback; false and nil retain Sequel's native 3600-second default. `data.cache.auto_enable: false` disables external-cache setup. This setting controls the external-cache plugin, while the separate in-process static cache has no TTL.
+
+`Legion::Data::ModelCache` owns the persisted row representation at Sequel's cache-store boundary. It writes versioned plain data through `Legion::Cache.set(..., ttl:, async: false)` and restores only the predetermined registered model through its native `load`. Redis hits therefore retain the named model class, persisted state and Hash-valued `.values`. No generic Cache decoder or controller conversion is involved. The existing keyword Cache API, including 1.4.7, works without requiring another Cache release; Cache remains optional at runtime.
+
+Entries are scoped by database identity and model, with PostgreSQL tenant context for RLS tables. Their schema, key, field types and nullability are checked before hydration. Strings retain bytes and encoding; native timestamps retain their supported precision and offset. Old model strings, malformed payloads and unrepresentable fields are visible misses followed by ordinary database reads. A versioned namespace leaves existing entries untouched. Native instance update/delete invalidation is synchronous; dataset writes retain Sequel's existing invalidation/TTL responsibilities. Compatible stores can register while disconnected and recover through their native lifecycle.
+
+If an initial static cache query fails, Data logs the affected model and keeps
+its normal database lookups available. A reload retries that model while static
+caching is enabled. A failed refresh leaves its last successful snapshot intact.
+
+Operational errors at the cache setup boundary are logged without aborting Data setup. This boundary does not catch programming errors; external providers retain their existing per-model error handling. The initial static-cache read uses Sequel's native row-loading hook from `legion/data/static_cache_rows`; the temporary row handoff is cleared after installation and creates no additional cache store.
+
+Database replacement is a separate model-binding operation. Sequel reloads an installed static cache once when its model dataset changes. A required schema or database-read failure during binding leaves model loading incomplete and must be corrected before workers resume. Sequel does not provide an unload or ordinary-query fallback for an already installed static cache, so a bulk cache-read failure during replacement also fails binding; Data does not treat an old database snapshot as a successful replacement. Drain workers before replacement and retry setup or restart after correcting the failure.
+
 ```ruby
 # After hot-loading extensions, refresh the static cache:
 Legion::Data.reload_static_cache
 ```
+
+External model-cache keys for SQLite and local/socket/loopback database endpoints also include the existing `Legion::Settings[:client][:hostname]` inside the hashed namespace. Identical local paths and IDs on distinct hosts stay separate. Ordinary remote database keys retain their shared identity, TTL and row format.
 
 ### Query File Logging
 
@@ -713,6 +767,7 @@ embedding columns. PostgreSQL vectors and existing ANN indexes are unchanged in 
 | `LLM::ConversationCompaction` | `llm_conversation_compactions` | Conversation-scoped compaction events |
 | `LLM::PolicyEvaluation` | `llm_policy_evaluations` | Policy, classification, RBAC, and enforcement decisions for inference requests |
 | `LLM::SecurityEvent` | `llm_security_events` | Security-relevant events tied to conversation, inference, response, or tool attempts |
+| `LLM::SkillEvent` | `llm_skill_events` | Skill execution records and timing from migration 129, linked through `Conversation#skill_events` |
 | `LLM::RegistryEvent` | `llm_registry_events` | Provider/model registry availability and health events |
 
 ---
@@ -759,14 +814,44 @@ Numbered Sequel DSL migrations run automatically on startup (`auto_migrate: true
 | 142–147 | Nullable embedding-space identity, dimensions, and provenance, one column per migration |
 | 148 | Active embedding-profile lookup index |
 | 149–150 | Ownership-scoped hash uniqueness, installed before removing the old global unique index |
+| 151–153 | Partial indexes on `llm_message_inference_requests.parent_request_id` and the two compaction boundaries `replaces_message_from_id` and `replaces_message_to_id` |
 
-Run migrations standalone:
+### Skill event storage
 
-```bash
-bundle exec legionio_migrate
+Data 1.11.16 registers `Legion::Data::Models::LLM::SkillEvent` against the existing
+migration 129 table. Check for `llm_skill_events` before starting a database client
+that skips migrations. Registry availability remains an extension table managed
+by Ledger. This release leaves escalation storage unchanged.
+
+### Ledger retention indexes
+
+When an expired conversation is removed, the database checks for references
+to each deleted request and message. Migrations 151–153 index the non-null
+references on adapters that support partial indexes, including PostgreSQL and
+SQLite. MySQL keeps its existing foreign-key indexes. The migrations leave
+the stored records, foreign-key actions and retention policy unchanged.
+
+On PostgreSQL, schedule the upgrade for a quiet write window. Each build can
+block writes to its table for the duration of the build. Each index and its
+migration checkpoint commit together. The default lock timeout is two seconds.
+The default statement timeout is five seconds and applies even without
+contention. If either interrupts a build, that step rolls back and earlier
+steps stay applied. Resolve contention or allow enough time for the migration
+session to finish before retrying. Rolling back to version 150 removes only
+these three indexes and can require exclusive access to their tables.
+
+### Applying shared migrations
+
+With automatic migrations enabled, the infrastructure host runs the shared
+migrations during Data startup. To run them explicitly in a configured
+infrastructure process with the shared connection already open, use the
+existing migration entry point.
+
+```ruby
+Legion::Data::Migration.migrate(Legion::Data::Connection.sequel)
 ```
 
-Migration rules:
+### Migration rules
 
 - Do not edit published migrations.
 - Do not guard migrations with `create_table?`, `table_exists?`, `if_not_exists`, or similar conditional schema logic.
@@ -774,16 +859,6 @@ Migration rules:
 - Use portable Sequel DSL unless a feature truly requires adapter-specific behavior.
 - Prefer integer `id` primary keys for joins plus public `uuid` columns for APIs, logs, and external references.
 - Avoid JSON columns unless the shape is genuinely provider-specific or dynamic evidence.
-
----
-
-## CLI Executable
-
-`exe/legionio_migrate` runs database migrations standalone, outside the full LegionIO service:
-
-```bash
-bundle exec legionio_migrate
-```
 
 ---
 

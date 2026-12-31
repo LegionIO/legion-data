@@ -1,5 +1,58 @@
 # Legion::Data Changelog
 
+## [1.11.23] - 2026-12-30
+
+### Fixed
+- Include the existing client hostname in model-cache namespaces for SQLite and local/loopback database endpoints. Distinct hosts using the same local path and primary key no longer share rows; remote database identities remain shareable. TTL and the versioned row codec are unchanged.
+
+## [1.11.22] - 2026-12-30
+
+### Fixed
+- Store validated, versioned persisted rows for the named Relationship, Node and Setting caches instead of passing model objects through generic JSON encoding. Rehydrate through the fixed registered model with exact supported scalar types, preserving `.values`, timestamps, native TTL and synchronous invalidation. Malformed, legacy or unrepresentable entries visibly miss; database and tenant scope remain separate. The existing keyword Cache API works without a new runtime dependency.
+- Use Ruby's built-in strict byte packing for the row format and install the owned Redis fixture binary in every full-suite CI job, including the migration matrix.
+
+## [1.11.21] - 2026-12-30
+
+### Changed
+- Default `data.cache.auto_enable` to literal `true` instead of capturing Cache connection state during settings registration. Keep the 60-second TTL and explicit false opt-out.
+- Warn and leave ordinary named-model queries active when an optional cache store cannot accept Sequel's positional TTL API. Compatible stores can register before connection and recover later without reinstalling the plugin.
+
+## [1.11.20] - 2026-12-30
+
+### Changed
+- Read `data.cache.ttl` directly when configuring all three external-cache models. Node and Relationship now use its existing 60-second default instead of a hardcoded 10 seconds; Setting keeps the same configurable default. Preserve native Sequel handling of zero and false TTL values.
+
+## [1.11.19] - 2026-12-30
+
+### Fixed
+- Keep operational cache setup failures nonfatal while allowing programming errors and required model-binding failures to surface. Isolate the initial static-cache row handoff in its own file, use native Sequel plugin membership, and retain named-model reload behavior without another cache store.
+
+## [1.11.18] - 2026-12-30
+
+### Added
+- Add scoped atomic reinforcement to the named Apollo Entry model and batch expertise updates and conditional inserts to the named Expertise model. Preserve newer ingestion activity and existing duplicate agent/domain pairs without changing the schema.
+- Keep reinforcement arithmetic and its explicit timestamp authoritative when extra attributes use symbol or string keys.
+
+## [1.11.17] - 2026-12-24
+
+### Fixed
+- Keep Extension, Runner and Function lookups available when the first static cache read fails. A later reload retries the missing cache. A failed refresh preserves the last successful snapshot.
+
+## [1.11.16] - 2026-12-24
+
+### Added
+- Register the named skill event model and its conversation association against the existing table from migration 129.
+
+## [1.11.15] - 2026-12-24
+
+### Fixed
+- Rebind loaded shared models and their cached associations after replacing the shared database. Preserve local stores, independent datasets and the positional model-loading API. Extension migrations still own their tables.
+
+## [1.11.14] - 2026-12-23
+
+### Fixed
+- Index parent inference requests and both message references in conversation compactions. These lookups run when PostgreSQL and SQLite enforce existing foreign keys during retention. Migrations 151–153 add one partial index per transaction and preserve all records and deletion rules.
+
 ## [1.11.13] - 2026-12-21
 
 ### Fixed
