@@ -43,36 +43,21 @@ module Legion
           files.each { |file| load_sequel_model(file) }
         end
 
-        # Extension owners call this after their registered migrations run.
-        def load_extension(path:, namespace: nil, **)
-          raise ArgumentError, 'a model namespace or receiver block is required' if namespace.nil? && !block_given?
+        # The framework loads its model files and resolves models_class.
+        # Data binds only an actual class already selected by that owner.
+        def bind_model(model:, **)
+          return unless model.is_a?(Class) && model < ::Sequel::Model && model.name && model.has_dataset?
 
-          validate_shared_binding!(model: Legion::Data::Model::Extension)
+          # Core reloads retain their original dataset options across failure.
+          # All other bindings require that native core setup has completed.
+          options = @pending_bindings && @pending_bindings[model]
+          validate_shared_binding!(model: Legion::Data::Model::Extension) unless options
           database = Legion::Data::Connection.sequel
+          raise Sequel::Error, 'Shared Data is not connected' unless database
 
-          ::Sequel::Model.db = database
-          Dir.glob(File.join(path, '**', '*.rb')).each { |file| require file }
-          namespace = yield if namespace.nil?
-          raise ArgumentError, 'model receiver must return a namespace' if namespace.nil?
-
-          owner = if namespace.is_a?(Module)
-                    namespace
-                  else
-                    namespace.to_s.split('::').reject(&:empty?).inject(Object) do |scope, name|
-                      scope.const_get(name, false)
-                    end
-                  end
-          prefix = "#{owner.name}::"
-          models = ::Sequel::Model.subclasses.dup
-          loaded = []
-          models.each do |model|
-            models.concat(model.subclasses)
-            next unless model.name&.start_with?(prefix) && model.has_dataset?
-
-            bind_model(model: model, database: database, options: model.dataset.opts)
-            loaded << model.name
-          end
-          loaded.sort
+          model.set_dataset(database.dataset.clone(options || model.dataset.opts))
+          model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+          model
         end
 
         def validate_shared_binding!(model:, **)
@@ -108,17 +93,9 @@ module Legion
           @pending_bindings ||= shared_bindings
           @model_database = nil
           ::Sequel::Model.db = database
-          @pending_bindings.each do |model, options|
-            bind_model(model: model, database: database, options: options)
-          end
+          @pending_bindings.each_key { |model| bind_model(model: model) }
           @pending_bindings = nil
           @model_database = database
-        end
-
-        def bind_model(model:, database:, options:, **)
-          model.set_dataset(database.dataset.clone(options))
-          # Sequel caches association datasets independently of the model.
-          model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
         end
 
         def shared_bindings

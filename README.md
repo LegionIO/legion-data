@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.25 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.26 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -33,48 +33,44 @@ The shared database starts in this order: **connect → run migrations → load 
 
 A table belongs to the component that creates and maintains its schema. A reference in an existing helper does not establish ownership. Before adding a model, identify the owning migration and its supported adapters. A PostgreSQL-only migration does not create its table on SQLite or MySQL.
 
-Extension owners explicitly run their existing numbered migration directory after
-`Legion::Data.setup_global`, then load their static named models:
+Extension owners retain the established framework path: run their registered
+migrations, require their model files, then use the inherited `models_class`.
+Data does not load extension files or resolve another model namespace.
 
 ```ruby
 Legion::Data::Migration.migrate_extension(
   path: owner_migrations_path, namespace: 'Legion::Extensions::Github', name: 'github'
 )
-Legion::Data::Models.load_extension(
-  path: owner_models_path, namespace: 'Legion::Data::Model::Github'
-)
 ```
 
-From **1.11.25**, framework owners that already declare `models_class` should
-defer that actual receiver until their files have loaded:
+After the actual class is loaded, **1.11.26** provides only native binding:
 
 ```ruby
-Legion::Data::Models.load_extension(path: owner_models_path) { models_class }
+Legion::Data::Models.bind_model(model: actual_loaded_model_class)
 ```
 
-The block runs once after the native requires and before binding. It preserves
-overridden namespaces and the default receiver even when their modules do not
-exist before the first load. Core-binding validation runs before requires or the
-block. Existing explicit String/Module namespaces take precedence and do not
-evaluate an accompanying block. No conventional namespace is guessed or aliased.
+The framework owns file loading and class selection. Standalone owners require
+their own fixed model files and bind those actual classes; they do not copy a
+directory loader or resolver. Binding accepts no database handle, path, namespace
+or receiver callback. It uses the same native implementation as core rebinding,
+selecting the current shared connection inside Data. It returns the bound class,
+skips nonmodel constants as the established framework did, and propagates native
+schema failures. Optional-table declarations remain their owner's responsibility.
 
-These paths belong to the installed owner, rather than request input. The model
-path is its `data/models` directory; namespace identifies its actual model module
-(a qualified String or already-loaded Module). Migrations retain the existing
+Migration paths belong to the installed owner, rather than request input.
+The migration namespace identifies a journal row, not a model resolver.
+Migrations retain the existing
 `extensions.schema_version` row, IDs, flags and namespace; `target:` supports the
 same native rollback. `Migration::Extension` is the native IntegerMigrator class
 for infrastructure callers that require its existing `run`/`is_current?` contract.
 It replaces the implementation historically owned by
 `Legion::Extensions::Data::Migrator` in the Host gem. The coordinated Host cutover
-uses that same canonical class and delegates its migrate/load lifecycle to Data;
+uses that same canonical migration class;
 older Host releases retain their own implementation until upgraded. Data does
 not patch those released classes or run a second migration path automatically.
-No second journal or table is created. Loading models returns their qualified
-names and binds all loaded models in that namespace to the current shared store,
-including optional models previously loaded from a separate owner directory.
-Missing required schema raises; optional-table declarations remain their owner's
-native Sequel responsibility. Reconnects require the same explicit owner lifecycle.
-Both migration and model loading refuse a partial core reconnect before changing
+No second journal or table is created. Reconnects retain the framework loading
+path and bind each actual loaded model after core setup and owner migrations.
+Migration and external model binding refuse partial core setup before changing
 owner datasets or receipts. Owners without any `*.rb` migration files receive nil
 from `migrate_extension`, including when their directory is absent; no receipt is
 created. Nonempty directories retain native Sequel migration validation.

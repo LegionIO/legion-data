@@ -1,15 +1,20 @@
 # Legion::Data Changelog
 
+## [1.11.26] - 2026-12-31
+
+### Changed
+- Remove the unreleased extension file/namespace/receiver loader. Keep the established framework require-files then `models_class` path; expose only `Models.bind_model(model:)` for an already-loaded named class, sharing the native core binding implementation without passing database handles or adding a resolver.
+
 ## [1.11.25] - 2026-12-31
 
-### Fixed
-- Resolve an extension's existing `models_class` lazily after its model files load via the optional `Models.load_extension` receiver block. Preserve explicit String/Module namespaces and native core-binding preflight; no conventional namespace is fabricated for owners that declare another namespace.
+### Unreleased intermediate batch
+- The proposed extension-loader selector was withdrawn in 1.11.26. File loading and `models_class` remain with the established framework; no alternate extension-loader API is shipped.
 
 ## [1.11.24] - 2026-12-31
 
 ### Added
 - Own the named Tasker delayed-dispatch backup model and guarded historical restore through `Task.restore_delayed_dispatch_backups!`. Preserve task and backup identities, exact payloads and conditional-write conflict checks without accepting database connections or adding transactions and locks. Tasker's published migrations retain table creation and their original schema receipts.
-- Move extension integer migrations into native `Migration::Extension`, preserving `extensions.schema_version`, original namespace/name receipts and inherited Sequel migration behavior. Add explicit `migrate_extension` and `Models.load_extension` entry points for owner-declared paths and named models, including reconnects.
+- Move extension integer migrations into native `Migration::Extension`, preserving `extensions.schema_version`, original namespace/name receipts and inherited Sequel migration behavior. Add `migrate_extension` for owner-declared migration paths; keep model file loading with the established framework.
 - Provide self-bound Function, Relationship and Task lookups for routing, delayed work and bounded purge candidates. Keep original activation, cancellation, due-time and existing schedule-reference rules; return plain rows or IDs.
 
 ### Changed

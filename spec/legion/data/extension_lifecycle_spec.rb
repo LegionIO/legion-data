@@ -29,9 +29,14 @@ RSpec.describe 'Native shared extension lifecycle' do
                                               namespace: 'Legion::Extensions::NativeOwnerFixture', name: 'native_owner_fixture', target: target)
   end
 
-  def load_owner(directory: 'models', **)
-    Legion::Data::Models.load_extension(path:      File.expand_path("../../fixtures/extension/#{directory}", __dir__),
-                                        namespace: 'Legion::Data::Model::ExtensionFixture')
+  def bind_owner(optional: false, **)
+    require File.expand_path('../../fixtures/extension/models/widget', __dir__)
+    require File.expand_path('../../fixtures/extension/models/task_queries', __dir__)
+    require File.expand_path('../../fixtures/extension/optional_models/optional_widget', __dir__) if optional
+    owner = Legion::Data::Model::ExtensionFixture
+    models = [owner::Widget, owner::Function, owner::Relationship, owner::Task]
+    models << owner::OptionalWidget if owner.const_defined?(:OptionalWidget, false)
+    models.map { |model| Legion::Data::Models.bind_model(model: model).name }.sort
   end
 
   it 'uses the original extension receipt, IDs and flags for upgrade, repeat and rollback' do
@@ -41,7 +46,7 @@ RSpec.describe 'Native shared extension lifecycle' do
     expect(migrate_owner).to eq(1)
     expect(receipt.refresh.values).to include(id: id, schema_version: 1, active: false)
     expect(migrate_owner).to eq(1)
-    load_owner
+    bind_owner
     widget = Legion::Data::Model::ExtensionFixture::Widget
     widget.create(value: 'retained')
     expect(widget.matching(value: 'retained').first).to include(value: 'retained')
@@ -50,66 +55,14 @@ RSpec.describe 'Native shared extension lifecycle' do
     expect(model.where(namespace: receipt.namespace).count).to eq(1)
   end
 
-  it 'loads an absent overridden namespace before evaluating its actual public receiver once and preserves reconnects' do
-    require File.expand_path('../../fixtures/deferred_extension/descriptor', __dir__)
+  it 'binds only actual eligible named models without resolving names or loading source files' do
     migrate_owner
-    descriptor = Legion::Extensions::DeferredFixture::Data
-    expect { descriptor.models_class }.to raise_error(NameError)
-    path = File.expand_path('../../fixtures/deferred_extension/models', __dir__)
-    calls = 0
-    loaded = Legion::Data::Models.load_extension(path: path) do
-      calls += 1
-      descriptor.models_class
-    end
-    expect(calls).to eq(1)
-    owner = descriptor.models_class
-    expect(loaded).to eq(["#{owner.name}::Widget"])
-    expect(descriptor.const_defined?(:Model, false)).to be(false)
-    owner::Widget.create(value: 'first')
-    first = owner::Widget.dataset
-    use_fresh_database
-    migrate_owner
-    Legion::Data::Models.load_extension(path: path) do
-      calls += 1
-      descriptor.models_class
-    end
-    expect(calls).to eq(2)
-    expect(owner::Widget.values_for_owner).to eq([])
-    owner::Widget.create(value: 'second')
-    expect(owner::Widget.values_for_owner).to eq(['second'])
-    expect(first.naked.all.map { |row| row[:value] }).to eq(['first'])
-  end
-
-  it 'preserves the native default receiver whose Model namespace exists only after requiring its files' do
-    require File.expand_path('../../fixtures/deferred_extension/descriptor', __dir__)
-    migrate_owner
-    descriptor = Legion::Extensions::DefaultDeferredFixture::Data
-    expect { descriptor.models_class }.to raise_error(NameError)
-    path = File.expand_path('../../fixtures/default_deferred_extension/models', __dir__)
-    loaded = Legion::Data::Models.load_extension(path: path) { descriptor.models_class }
-    owner = descriptor.models_class
-    expect(loaded).to eq(["#{owner.name}::Widget"])
-    owner::Widget.create(value: 'default')
-    expect(owner::Widget.first.value).to eq('default')
-
-    # Existing explicit callers continue to select their supplied namespace;
-    # an accompanying block had no meaning before the deferred route existed.
-    expect(Legion::Data::Models.load_extension(path: path, namespace: owner) { raise 'unexpected receiver evaluation' }).to eq(loaded)
-    expect(Legion::Data::Models.load_extension(path: path, namespace: owner.name)).to eq(loaded)
-  end
-
-  it 'checks core setup before invoking a deferred receiver and rejects a missing receiver' do
-    path = File.expand_path('../../fixtures/deferred_extension/models', __dir__)
-    expect { Legion::Data::Models.load_extension(path: path) }.to raise_error(ArgumentError, /namespace or receiver/)
-    original = Legion::Data::Connection.sequel
-    Legion::Data::Connection.sequel = nil
-    calls = 0
-    expect do
-      Legion::Data::Models.load_extension(path: path) { calls += 1 }
-    end.to raise_error(Sequel::Error, /Core models must be loaded/)
-    expect(calls).to eq(0)
-  ensure
-    Legion::Data::Connection.sequel = original if original
+    bind_owner
+    model = Legion::Data::Model::ExtensionFixture::Widget
+    expect(Legion::Data::Models.bind_model(model: model)).to equal(model)
+    expect(Legion::Data::Models.bind_model(model: model.name)).to be_nil
+    expect(Legion::Data::Models.bind_model(model: Legion::Data::Model::ExtensionFixture)).to be_nil
+    expect(Legion::Data::Models).not_to respond_to(:load_extension)
   end
 
   it 'leaves receipts and schema untouched for owners without migration files and accepts unrelated context' do
@@ -138,7 +91,7 @@ RSpec.describe 'Native shared extension lifecycle' do
 
   it 'refuses partial core reconnects before owner binding, journal changes or schema writes' do
     migrate_owner
-    load_owner
+    bind_owner
     widget = Legion::Data::Model::ExtensionFixture::Widget
     widget.create(value: 'original')
     first = Legion::Data.connection
@@ -146,7 +99,7 @@ RSpec.describe 'Native shared extension lifecycle' do
     @databases << second
     Sequel::Migrator.run(second, File.expand_path('../../../lib/legion/data/migrations', __dir__))
     Legion::Data::Connection.sequel = second
-    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { bind_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     expect(widget.db).to equal(first)
     expect(second.table_exists?(:native_owner_widgets)).to be(false)
@@ -155,13 +108,13 @@ RSpec.describe 'Native shared extension lifecycle' do
     # A core class alone can have changed datasets before the full lifecycle
     # completes. Its current db is not sufficient evidence of coherent setup.
     Legion::Data::Model::Extension.set_dataset(second[:extensions])
-    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { bind_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     second.rename_table(:functions, :unavailable_functions)
     expect { Legion::Data::Models.load }.to raise_error(Sequel::DatabaseError)
     expect(Legion::Data::Model::Extension.db).to equal(second)
     expect(Legion::Settings[:data][:models][:loaded]).to be(false)
-    expect { load_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect { bind_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     expect { migrate_owner }.to raise_error(Sequel::Error, /Core models must be loaded/)
     expect(second.table_exists?(:native_owner_widgets)).to be(false)
     expect(second[:extensions].where(namespace: 'Legion::Extensions::NativeOwnerFixture').count).to eq(0)
@@ -169,7 +122,7 @@ RSpec.describe 'Native shared extension lifecycle' do
     second.rename_table(:unavailable_functions, :functions)
     Legion::Data::Models.load
     migrate_owner
-    load_owner
+    bind_owner
     expect(widget.db).to equal(second)
     expect(widget.count).to eq(0)
   end
@@ -178,15 +131,15 @@ RSpec.describe 'Native shared extension lifecycle' do
     migrate_owner
     first = Legion::Data.connection
     first.create_table(:native_owner_optional_widgets) { primary_key :id }
-    load_owner
-    load_owner(directory: 'optional_models')
+    bind_owner
+    bind_owner(optional: true)
     widget = Legion::Data::Model::ExtensionFixture::Widget
     optional = Legion::Data::Model::ExtensionFixture::OptionalWidget
     widget.create(value: 'first')
     old_relation = widget.dataset
     second = use_fresh_database
     migrate_owner
-    names = load_owner
+    names = bind_owner
     expect(names).to include(widget.name, optional.name)
     expect(widget.db).to equal(second)
     expect(optional.db).to equal(second)
@@ -199,21 +152,21 @@ RSpec.describe 'Native shared extension lifecycle' do
 
   it 'surfaces an absent required schema on the new database rather than using an old dataset' do
     migrate_owner
-    load_owner
+    bind_owner
     widget = Legion::Data::Model::ExtensionFixture::Widget
     widget.create(value: 'original')
     second = use_fresh_database
-    expect { load_owner }.to raise_error(Sequel::DatabaseError)
+    expect { bind_owner }.to raise_error(Sequel::DatabaseError)
     expect(widget.db).to equal(second)
     expect { widget.count }.to raise_error(Sequel::DatabaseError)
     migrate_owner
-    load_owner
+    bind_owner
     expect(widget.count).to eq(0)
   end
 
   it 'keeps Tasker joins on the receiver database and preserves routing, activation and delayed projections' do
     migrate_owner
-    load_owner
+    bind_owner
     models = Legion::Data::Model
     extension = models::Extension.create(name: 'query_fixture', namespace: 'QueryFixture', exchange: 'query')
     runner = models::Runner.create(extension_id: extension.id, name: 'run', namespace: 'QueryFixture::Runner', queue: 'jobs', routing_key: 'exact.route')
@@ -241,7 +194,7 @@ RSpec.describe 'Native shared extension lifecycle' do
     first = models::Task.dataset
     use_fresh_database
     migrate_owner
-    load_owner
+    bind_owner
     Legion::Data::Connection.sequel = first.db
     Legion::Data::Models.load
     expect(models::Task.where(id: task.id).count).to eq(1)
@@ -252,7 +205,7 @@ RSpec.describe 'Native shared extension lifecycle' do
 
   it 'bounds due and cancellation reads and excludes schedule references before applying purge limits' do
     migrate_owner
-    load_owner
+    bind_owner
     task = Legion::Data::Model::ExtensionFixture::Task
     now = Time.now
     parent = task.create(status: 'task.running', cancelled_at: now)
