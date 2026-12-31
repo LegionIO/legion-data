@@ -214,7 +214,7 @@ RSpec.describe Legion::Data::Local do
       other.add_column(:test_items, :detail, Integer)
       require 'fixtures/local/test_item'
       model = Legion::Data::Model::Local::TestItem
-      first = model.on(database: original)
+      first = model.on
       second = model.on(database: other)
       expect(first.model).to equal(model)
       expect(second.model).to equal(model)

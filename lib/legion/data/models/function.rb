@@ -13,6 +13,13 @@ module Legion
         one_to_many :action_relationships, class: 'Legion::Data::Model::Relationship', key: :action_id
         one_to_many :tasks
 
+        def self.runner_function(runner_class:, function:, **)
+          join(:runners, id: :runner_id)
+            .where(Sequel[:functions][:name] => function.to_s, Sequel[:runners][:namespace] => runner_class.to_s)
+            .select(Sequel[:functions][:id].as(:function_id), Sequel[:functions][:runner_id], Sequel[:runners][:namespace])
+            .naked.first
+        end
+
         def embedding_vector
           return nil unless embedding
 

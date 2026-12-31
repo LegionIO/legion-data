@@ -12,7 +12,7 @@ module Legion
       module Local
         include Legion::Logging::Helper
 
-        def on(database:, **)
+        def on(database: Legion::Data::Local.connection, **)
           raise ArgumentError, 'expected a local SQLite database' unless database.is_a?(Sequel::Database) && database.database_type == :sqlite
 
           # A loaded Sequel instance would save through its class's first db.

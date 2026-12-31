@@ -1,5 +1,16 @@
 # frozen_string_literal: true
 
+require 'fileutils'
+require 'tmpdir'
+
+# Ordinary RSpec must not load workstation settings or delete its test database.
+# Keep this process and its native child fixtures inside a suite-owned HOME.
+suite_home = Dir.mktmpdir('legion-data-spec-')
+ENV['RBENV_ROOT'] ||= File.expand_path('~/.rbenv')
+ENV['HOME'] = suite_home
+ENV['LEGION_DNS_BOOTSTRAP'] = 'false'
+at_exit { FileUtils.remove_entry(suite_home) if File.directory?(suite_home) }
+
 # begin
 #   require 'simplecov'
 #   SimpleCov.start do

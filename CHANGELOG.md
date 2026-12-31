@@ -1,5 +1,33 @@
 # Legion::Data Changelog
 
+## [1.11.26] - 2026-12-31
+
+### Changed
+- Remove the unreleased extension file/namespace/receiver loader. Keep the established framework require-files then `models_class` path; expose only `Models.bind_model(model:)` for an already-loaded named class, sharing the native core binding implementation without passing database handles or adding a resolver.
+
+## [1.11.25] - 2026-12-31
+
+### Unreleased intermediate batch
+- The proposed extension-loader selector was withdrawn in 1.11.26. File loading and `models_class` remain with the established framework; no alternate extension-loader API is shipped.
+
+## [1.11.24] - 2026-12-31
+
+### Added
+- Own the named Tasker delayed-dispatch backup model and guarded historical restore through `Task.restore_delayed_dispatch_backups!`. Preserve task and backup identities, exact payloads and conditional-write conflict checks without accepting database connections or adding transactions and locks. Tasker's published migrations retain table creation and their original schema receipts.
+- Move extension integer migrations into native `Migration::Extension`, preserving `extensions.schema_version`, original namespace/name receipts and inherited Sequel migration behavior. Add `migrate_extension` for owner-declared migration paths; keep model file loading with the established framework.
+- Provide self-bound Function, Relationship and Task lookups for routing, delayed work and bounded purge candidates. Keep original activation, cancellation, due-time and existing schedule-reference rules; return plain rows or IDs.
+
+### Changed
+- Default the existing named local model `.on` scope to Data's active local connection while preserving explicit legacy connection arguments and captured scopes.
+
+### Fixed
+- Resume historical backup cleanup only when the task exactly matches the saved post-restore state, including canonical-only fields; condition backup deletion on unchanged receipt bytes, task state and absence of dispatch references. Real update/delete failures still propagate.
+- Reject partial shared reconnects before extension migration, model binding or backup restoration. Reuse one native model-binding implementation for base and extension models.
+- Skip extension migration calls for missing or empty migration directories without creating a journal receipt. Keep trailing keyword context support and remove the redundant initial journal read.
+- Refuse ambiguous extension namespaces with multiple journal receipts before changing schema or history; keep existing receipt IDs, names, flags and version keys intact.
+- Unquote legacy JSON delay strings for MySQL arithmetic, retaining supported numeric-string inputs as well as JSON numbers. Ordinary delayed fleet reads remain independent of the removed Synapse-only reservation/tenant branch.
+- Isolate ordinary RSpec bootstrap in its own temporary HOME with DNS bootstrap disabled before Settings loads; preserve explicit native static-cache coverage without importing workstation configuration.
+
 ## [1.11.23] - 2026-12-30
 
 ### Fixed

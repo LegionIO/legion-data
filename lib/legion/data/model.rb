@@ -43,6 +43,32 @@ module Legion
           files.each { |file| load_sequel_model(file) }
         end
 
+        # The framework loads its model files and resolves models_class.
+        # Data binds only an actual class already selected by that owner.
+        def bind_model(model:, **)
+          return unless model.is_a?(Class) && model < ::Sequel::Model && model.name && model.has_dataset?
+
+          # Core reloads retain their original dataset options across failure.
+          # All other bindings require that native core setup has completed.
+          options = @pending_bindings && @pending_bindings[model]
+          validate_shared_binding!(model: Legion::Data::Model::Extension) unless options
+          database = Legion::Data::Connection.sequel
+          raise Sequel::Error, 'Shared Data is not connected' unless database
+
+          model.set_dataset(database.dataset.clone(options || model.dataset.opts))
+          model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
+          model
+        end
+
+        def validate_shared_binding!(model:, **)
+          database = Legion::Data::Connection.sequel
+          unless database.equal?(@model_database) && model.db.equal?(database) && Legion::Settings[:data][:models][:loaded]
+            raise Sequel::Error, 'Core models must be loaded on the current shared database'
+          end
+
+          true
+        end
+
         def load_sequel_model(model)
           log.debug("Trying to load #{model}.rb")
           require "legion/data/models/#{model}"
@@ -67,11 +93,7 @@ module Legion
           @pending_bindings ||= shared_bindings
           @model_database = nil
           ::Sequel::Model.db = database
-          @pending_bindings.each do |model, options|
-            model.set_dataset(database.dataset.clone(options))
-            # Sequel caches association datasets independently of the model.
-            model.all_association_reflections.each { |reflection| reflection[:cache]&.clear }
-          end
+          @pending_bindings.each_key { |model| bind_model(model: model) }
           @pending_bindings = nil
           @model_database = database
         end
