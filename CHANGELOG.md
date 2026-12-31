@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.25] - 2026-12-31
+
+### Fixed
+- Resolve an extension's existing `models_class` lazily after its model files load via the optional `Models.load_extension` receiver block. Preserve explicit String/Module namespaces and native core-binding preflight; no conventional namespace is fabricated for owners that declare another namespace.
+
 ## [1.11.24] - 2026-12-31
 
 ### Added

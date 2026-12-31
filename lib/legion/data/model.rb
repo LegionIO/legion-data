@@ -44,12 +44,17 @@ module Legion
         end
 
         # Extension owners call this after their registered migrations run.
-        def load_extension(path:, namespace:, **)
+        def load_extension(path:, namespace: nil, **)
+          raise ArgumentError, 'a model namespace or receiver block is required' if namespace.nil? && !block_given?
+
           validate_shared_binding!(model: Legion::Data::Model::Extension)
           database = Legion::Data::Connection.sequel
 
           ::Sequel::Model.db = database
           Dir.glob(File.join(path, '**', '*.rb')).each { |file| require file }
+          namespace = yield if namespace.nil?
+          raise ArgumentError, 'model receiver must return a namespace' if namespace.nil?
+
           owner = if namespace.is_a?(Module)
                     namespace
                   else

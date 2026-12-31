@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.24 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.25 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -45,6 +45,19 @@ Legion::Data::Models.load_extension(
 )
 ```
 
+From **1.11.25**, framework owners that already declare `models_class` should
+defer that actual receiver until their files have loaded:
+
+```ruby
+Legion::Data::Models.load_extension(path: owner_models_path) { models_class }
+```
+
+The block runs once after the native requires and before binding. It preserves
+overridden namespaces and the default receiver even when their modules do not
+exist before the first load. Core-binding validation runs before requires or the
+block. Existing explicit String/Module namespaces take precedence and do not
+evaluate an accompanying block. No conventional namespace is guessed or aliased.
+
 These paths belong to the installed owner, rather than request input. The model
 path is its `data/models` directory; namespace identifies its actual model module
 (a qualified String or already-loaded Module). Migrations retain the existing
@@ -68,7 +81,7 @@ created. Nonempty directories retain native Sequel migration validation.
 Multiple existing receipt rows for one namespace fail before migration writes;
 Data does not choose an arbitrary version, rewrite rows or change journal keys.
 
-For local named models, the existing `Model::Local.on` now defaults to the active
+For local named models, the **1.11.24** `Model::Local.on` API defaults to the active
 `Data::Local` connection. Declare a genuine static model using the established
 `Data::Local.model(:owned_table)` superclass after its registered migrations run,
 extend `Model::Local`, and call `.on` without passing database handles. It retains

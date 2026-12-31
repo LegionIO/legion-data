@@ -50,6 +50,68 @@ RSpec.describe 'Native shared extension lifecycle' do
     expect(model.where(namespace: receipt.namespace).count).to eq(1)
   end
 
+  it 'loads an absent overridden namespace before evaluating its actual public receiver once and preserves reconnects' do
+    require File.expand_path('../../fixtures/deferred_extension/descriptor', __dir__)
+    migrate_owner
+    descriptor = Legion::Extensions::DeferredFixture::Data
+    expect { descriptor.models_class }.to raise_error(NameError)
+    path = File.expand_path('../../fixtures/deferred_extension/models', __dir__)
+    calls = 0
+    loaded = Legion::Data::Models.load_extension(path: path) do
+      calls += 1
+      descriptor.models_class
+    end
+    expect(calls).to eq(1)
+    owner = descriptor.models_class
+    expect(loaded).to eq(["#{owner.name}::Widget"])
+    expect(descriptor.const_defined?(:Model, false)).to be(false)
+    owner::Widget.create(value: 'first')
+    first = owner::Widget.dataset
+    use_fresh_database
+    migrate_owner
+    Legion::Data::Models.load_extension(path: path) do
+      calls += 1
+      descriptor.models_class
+    end
+    expect(calls).to eq(2)
+    expect(owner::Widget.values_for_owner).to eq([])
+    owner::Widget.create(value: 'second')
+    expect(owner::Widget.values_for_owner).to eq(['second'])
+    expect(first.naked.all.map { |row| row[:value] }).to eq(['first'])
+  end
+
+  it 'preserves the native default receiver whose Model namespace exists only after requiring its files' do
+    require File.expand_path('../../fixtures/deferred_extension/descriptor', __dir__)
+    migrate_owner
+    descriptor = Legion::Extensions::DefaultDeferredFixture::Data
+    expect { descriptor.models_class }.to raise_error(NameError)
+    path = File.expand_path('../../fixtures/default_deferred_extension/models', __dir__)
+    loaded = Legion::Data::Models.load_extension(path: path) { descriptor.models_class }
+    owner = descriptor.models_class
+    expect(loaded).to eq(["#{owner.name}::Widget"])
+    owner::Widget.create(value: 'default')
+    expect(owner::Widget.first.value).to eq('default')
+
+    # Existing explicit callers continue to select their supplied namespace;
+    # an accompanying block had no meaning before the deferred route existed.
+    expect(Legion::Data::Models.load_extension(path: path, namespace: owner) { raise 'unexpected receiver evaluation' }).to eq(loaded)
+    expect(Legion::Data::Models.load_extension(path: path, namespace: owner.name)).to eq(loaded)
+  end
+
+  it 'checks core setup before invoking a deferred receiver and rejects a missing receiver' do
+    path = File.expand_path('../../fixtures/deferred_extension/models', __dir__)
+    expect { Legion::Data::Models.load_extension(path: path) }.to raise_error(ArgumentError, /namespace or receiver/)
+    original = Legion::Data::Connection.sequel
+    Legion::Data::Connection.sequel = nil
+    calls = 0
+    expect do
+      Legion::Data::Models.load_extension(path: path) { calls += 1 }
+    end.to raise_error(Sequel::Error, /Core models must be loaded/)
+    expect(calls).to eq(0)
+  ensure
+    Legion::Data::Connection.sequel = original if original
+  end
+
   it 'leaves receipts and schema untouched for owners without migration files and accepts unrelated context' do
     before = Legion::Data::Model::Extension.count
     Dir.mktmpdir('data-empty-migrations') do |directory|
