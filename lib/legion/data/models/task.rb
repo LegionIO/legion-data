@@ -186,8 +186,30 @@ module Legion
           { success: false, changed: false, task_id: id, reason: :precondition_failed }
         end
 
+        def self.update_matching(expected_task:, values:, **)
+          id = expected_task[:id] if expected_task.is_a?(Hash)
+          failure = { success: false, changed: false, task_id: id, reason: :unavailable }
+          return failure unless matching_storage_supported? && bound_task_snapshot?(expected_task) && matching_update_values?(values)
+
+          changed = dataset.naked.where(bound_row_condition(table_name, expected_task)).update(values)
+          return { success: true, changed: true, task_id: id } if changed == 1
+
+          { success: false, changed: false, task_id: id, reason: :precondition_failed }
+        end
+
         class << self
           private
+
+          def matching_storage_supported?(**)
+            %i[sqlite postgres].include?(db.database_type) && !db.in_transaction? &&
+              table_name == :tasks && bound_source_supported?(dataset)
+          end
+
+          def matching_update_values?(values, **)
+            values.instance_of?(Hash) && !values.empty? &&
+              (values.keys - %i[status payload function_args results cancelled_at]).empty? &&
+              bound_values?(values, required: [])
+          end
 
           def bound_storage_supported?(**)
             return false unless %i[sqlite postgres].include?(db.database_type)

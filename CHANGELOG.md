@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.29] - 2026-12-31
+
+### Added
+- Add native `Task.update_matching` for a single guarded original-row update independent of later graph changes. Compare exact Task text bytes, nulls and supplied scope before receiver claim or terminal result storage; return only the affected-row outcome, with no lease or replay write.
+
 ## [1.11.28] - 2027-01-01
 
 ### Fixed

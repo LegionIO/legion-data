@@ -390,6 +390,17 @@ that UPDATE. These guards concern new admission/advancement; recording an effect
 that already happened must retain its ordinary original-row evidence checks rather
 than be vetoed by a later graph change.
 
+`Task.update_matching(expected_task:, values:, **)` compares a fixed retained Task
+snapshot in one conditional UPDATE, without rechecking the graph. It accepts writes
+to status, payload, function_args, results and cancelled_at, and returns the same
+`{ success:, changed:, task_id:, reason: }` shape as `update_bound`. The caller
+supplies the original Task id, status, payload, inputs, tenant, cancellation and
+parent scope in `expected_task`; all supplied fields are compared, including exact
+text bytes and nulls. A stale claim, result or replay changes no row. The method
+does not decode execution metadata or infer a winner from a later read. PostgreSQL
+and SQLite are qualified; unsupported adapters and filtered Task datasets return
+`:unavailable` before a write. Ordinary legacy Task APIs are unchanged.
+
 For an existing untouched queued occurrence, supplying `bound_submission_key:`
 assigns that key only while its column is null, in the same original-row/graph
 guarded UPDATE. It never creates another Task, replaces an existing bound key,

@@ -163,6 +163,71 @@ RSpec.describe Legion::Data::Model::Task, 'bound submission persistence' do
       .to include(success: false, changed: false, reason: :precondition_failed)
   end
 
+  it 'claims and completes the fixed Task despite a later graph change, then refuses replay' do
+    task = described_class[create_bound[:task][:id]]
+    queued = task_snapshot(task: task)
+    claimed_payload = '{"binding":{"root":true},"execution":{"attempt_id":"attempt-1","execution_token":"token-1"}}'
+    @inactive.update(options: '{"graph":"changed"}')
+
+    claim = described_class.update_matching(expected_task: queued, values: { status: 'task.running', payload: claimed_payload })
+    expect(claim).to eq(success: true, changed: true, task_id: task.id)
+    expect(described_class.update_matching(expected_task: queued, values: { status: 'task.running', payload: 'replayed' }))
+      .to eq(success: false, changed: false, task_id: task.id, reason: :precondition_failed)
+
+    running = task_snapshot(task: task)
+    completed_payload = '{"binding":{"root":true},"execution":{"attempt_id":"attempt-1","execution_token":"token-1","received":true}}'
+    expect(described_class.update_matching(expected_task: running, values: { status: 'task.completed', results: '{"ok":true}',
+                                                                             payload: completed_payload }))
+      .to eq(success: true, changed: true, task_id: task.id)
+    expect(described_class.update_matching(expected_task: running, values: { status: 'task.failed', results: '{"ok":false}' }))
+      .to eq(success: false, changed: false, task_id: task.id, reason: :precondition_failed)
+    expect(task.refresh.values).to include(status: 'task.completed', payload: completed_payload, results: '{"ok":true}',
+                                           function_args: queued[:function_args], tenant_id: queued[:tenant_id])
+  end
+
+  it 'compares original text bytes, nulls, tenant and cancellation before changing a Task' do
+    task = described_class[create_bound[:task][:id]]
+    original = task_snapshot(task: task)
+    changes = { status: 'task.running', payload: '{"execution":{"attempt_id":"attempt-2","execution_token":"token-2"}}' }
+    stale = [original.merge(payload: '{"binding": {"root":true}}'), original.merge(results: ''),
+             original.merge(tenant_id: 'tenant-two'), original.merge(function_args: '{"value":1}')]
+    stale.each do |snapshot|
+      expect(described_class.update_matching(expected_task: snapshot, values: changes))
+        .to eq(success: false, changed: false, task_id: task.id, reason: :precondition_failed)
+    end
+    task.update(cancelled_at: Time.now)
+    expect(described_class.update_matching(expected_task: original, values: changes))
+      .to eq(success: false, changed: false, task_id: task.id, reason: :precondition_failed)
+    expect(task.refresh.status).to eq('task.queued')
+  end
+
+  it 'allows exactly one receiver claim on independent PostgreSQL or SQLite connections' do
+    task = described_class[create_bound[:task][:id]]
+    expected = task_snapshot(task: task)
+    peer = peer_models
+    ready = Queue.new
+    start = Queue.new
+    threads = [described_class, peer::Task].each_with_index.map do |model, index|
+      Thread.new do
+        ready << true
+        start.pop
+        model.update_matching(expected_task: expected,
+                              values:        { status:  'task.running',
+                                               payload: "{\"execution\":{\"attempt_id\":\"#{index}\",\"execution_token\":\"token-#{index}\"}}" })
+      rescue StandardError => e
+        e
+      end
+    end
+    Timeout.timeout(10) { 2.times { ready.pop } }
+    2.times { start << true }
+    results = Timeout.timeout(15) { threads.map(&:value) }
+    expect(results.count { |result| result[:changed] }).to eq(1)
+    expect(results.count { |result| result[:reason] == :precondition_failed }).to eq(1)
+    expect(task.refresh.status).to eq('task.running')
+  ensure
+    threads&.each { |thread| thread.join(1) }
+  end
+
   it 'keeps ordinary legacy idempotency reusable and the new identity nullable' do
     first = described_class.create_idempotent(task_values, idempotency_key: 'ordinary-key')
     first.update(status: 'task.completed')
