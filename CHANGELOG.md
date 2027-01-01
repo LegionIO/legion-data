@@ -1,5 +1,11 @@
 # Legion::Data Changelog
 
+## [1.11.27] - 2027-01-01
+
+### Added
+- Add native `Task.create_bound` and `Task.update_bound` operations that guard complete persisted graph membership and row state in the write statement. Keep caller domain decoding outside Data; unsupported storage/evidence refuses before writing.
+- Add nullable unique `tasks.bound_submission_key` separately from reusable legacy idempotency and mirror its representation in `tasks_archive` for existing copy/restore compatibility. Identity authority remains limited to the retained original Task; missing proof never authorizes replay.
+
 ## [1.11.26] - 2026-12-31
 
 ### Changed
