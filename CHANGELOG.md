@@ -1,5 +1,21 @@
 # Legion::Data Changelog
 
+## [1.11.29] - 2026-12-31
+
+### Added
+- Add native `Task.update_matching` for a single guarded original-row update independent of later graph changes. Compare exact Task text bytes, nulls and supplied scope before receiver claim or terminal result storage; return only the affected-row outcome, with no lease or replay write.
+
+## [1.11.28] - 2027-01-01
+
+### Fixed
+- Require a direct physical owning-table source, checked through public Sequel source primitives, for bound graph guards. Reject aliased derived subqueries that hide inactive members before Task creation or advancement; preserve ordinary direct table and identifier datasets.
+
+## [1.11.27] - 2027-01-01
+
+### Added
+- Add native `Task.create_bound` and `Task.update_bound` operations that guard complete persisted graph membership and row state in the write statement. Keep caller domain decoding outside Data; unsupported storage/evidence refuses before writing.
+- Add nullable unique `tasks.bound_submission_key` separately from reusable legacy idempotency and mirror its representation in `tasks_archive` for existing copy/restore compatibility. Identity authority remains limited to the retained original Task; missing proof never authorizes replay.
+
 ## [1.11.26] - 2026-12-31
 
 ### Changed

@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.26 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.28 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -373,6 +373,76 @@ The existing model idempotency API is unchanged:
 
 These helpers do not promise concurrent deduplication or permanent execution identity.
 Frozen timestamp payloads are canonicalized without mutation.
+
+### Conditional bound-task persistence (1.11.27)
+
+`Task.create_bound(values:, bound_submission_key:, expected_graph:, expected_parent: nil, **)`
+performs one conditional INSERT and returns `{ success: true, created: true, task: Hash }`.
+A retained existing key returns its original row unchanged across statuses with
+`created: false`; the caller validates its own immutable arguments and envelope.
+An existing row is not evidence of publication and never authorizes a duplicate send.
+
+`Task.update_bound(expected_task:, values:, expected_graph:, expected_parent: nil, bound_submission_key: nil, **)`
+conditionally updates only status/payload and reports the actual single-row result:
+`{ success: true, changed: true, task_id: }`. A child advancement also supplies the
+exact retained producing-parent snapshot. No later read is presented as custody of
+that UPDATE. These guards concern new admission/advancement; recording an effect
+that already happened must retain its ordinary original-row evidence checks rather
+than be vetoed by a later graph change.
+
+`Task.update_matching(expected_task:, values:, **)` compares a fixed retained Task
+snapshot in one conditional UPDATE, without rechecking the graph. It accepts writes
+to status, payload, function_args, results and cancelled_at, and returns the same
+`{ success:, changed:, task_id:, reason: }` shape as `update_bound`. The caller
+supplies the original Task id, status, payload, inputs, tenant, cancellation and
+parent scope in `expected_task`; all supplied fields are compared, including exact
+text bytes and nulls. A stale claim, result or replay changes no row. The method
+does not decode execution metadata or infer a winner from a later read. PostgreSQL
+and SQLite are qualified; unsupported adapters and filtered Task datasets return
+`:unavailable` before a write. Ordinary legacy Task APIs are unchanged.
+
+For an existing untouched queued occurrence, supplying `bound_submission_key:`
+assigns that key only while its column is null, in the same original-row/graph
+guarded UPDATE. It never creates another Task, replaces an existing bound key,
+or rewrites legacy idempotency. Stale/mismatched/replayed adoption and a key owned
+by another row refuse without overwriting either original record.
+
+The graph contains `root_function_id`, one Chain row, the complete active **and
+inactive** Relationship set, and every referenced Function/Runner/Extension row.
+Fields use the fixed persisted schema contract in `Task::BOUND_GRAPH_FIELDS`;
+clocks and function embeddings are excluded. Original text bytes, nulls and native
+supported finite numeric values are compared without parsing business JSON. The
+complete membership/count and row predicates occur in the same INSERT/UPDATE,
+against the receiver model's own database. The root definition remains included
+when there are no edges. This witnesses persisted state visible to that statement,
+not future graph freshness, unpersisted Host overlays or loaded Ruby code identity.
+
+Failure is `{ success: false, created: false, reason: }` or
+`{ success: false, changed: false, task_id:, reason: }`. `:precondition_failed`
+means the combined write guard matched no row; it does not diagnose which predicate
+changed. `:unavailable` means required schema, adapter or supplied evidence cannot
+support the operation. Database errors propagate. No fallback write or retry occurs.
+Filtered/projected dataset sources that cannot witness the complete physical set
+are unavailable rather than silently excluding inactive rows or retained statuses.
+From 1.11.28, native simple owning-table checks also reject a derived subquery
+disguised behind the ordinary table alias; metadata for that alias is insufficient.
+If a normal integer-model read has already quantized legacy fractional storage,
+its inexact snapshot fails the SQL guard; Data never rounds the stored field or
+reconstructs missing precision. A genuine precision-preserving native scalar can
+be compared exactly where the backend supports it.
+
+The first qualified backends are native PostgreSQL with INSERT RETURNING enabled
+and SQLite 3.35+ with native RETURNING. MySQL/MariaDB are explicitly unqualified
+for these operations and refuse before persistence; ordinary unbound APIs are
+unchanged. No application transaction, lock, callback, registry or lease is added.
+
+`bound_submission_key` is a separate nullable unique hot-Task column; existing
+unbound rows remain null and legacy `idempotency_key` remains nonunique/reusable.
+The archive mirrors the field solely for lossless native copy/restore. Authority
+lasts only while the original native Task is retained. Missing, moved or inaccessible
+original proof means `submission_unavailable` at the Tasker boundary, never automatic
+creation, replay or a replacement key. The create operation is for first verified
+admission only. This is not permanent or cross-retention uniqueness.
 
 The native Tasker read contracts return plain data on the receiving model's own
 database, preserving injected named model namespaces:
