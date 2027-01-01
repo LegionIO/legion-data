@@ -357,6 +357,48 @@ RSpec.describe Legion::Data::Model::Task, 'bound submission persistence' do
     described_class.set_dataset(original) if original
   end
 
+  it 'refuses a nested relationship source that hides added inactive physical members' do
+    model = Legion::Data::Model::Relationship
+    original = model.dataset
+    model.set_dataset(original.where(active: true).from_self(alias: :relationships))
+    graph = graph_snapshot
+    expect(graph[:relationships].map { |row| row[:id] }).not_to include(@inactive.id)
+    original.insert(chain_id: @chain.id, trigger_id: @root.id, action_id: @action.id, active: false)
+    result = create_bound(graph: graph)
+    aggregate_failures do
+      expect(result).to eq(success: false, created: false, reason: :unavailable)
+      expect(described_class.where(function_id: @root.id).count).to eq(0)
+    end
+  ensure
+    model.set_dataset(original) if original
+  end
+
+  it 'preserves ordinary direct physical identifier sources' do
+    model = Legion::Data::Model::Relationship
+    original = model.dataset
+    model.set_dataset(original.clone(from: [Sequel.identifier(:relationships)]))
+    expect(create_bound).to include(success: true, created: true)
+  ensure
+    model.set_dataset(original) if original
+  end
+
+  it 'refuses advancement from a nested source after an inactive physical member changes' do
+    task = described_class[create_bound[:task][:id]]
+    expected = task_snapshot(task: task)
+    model = Legion::Data::Model::Relationship
+    original = model.dataset
+    model.set_dataset(original.where(active: true).from_self(alias: :relationships))
+    graph = graph_snapshot
+    original.where(id: @inactive.id).update(delay: 19)
+    result = described_class.update_bound(expected_task: expected, values: { status: 'task.running' }, expected_graph: graph)
+    aggregate_failures do
+      expect(result).to eq(success: false, changed: false, task_id: task.id, reason: :unavailable)
+      expect(task.refresh.status).to eq('task.queued')
+    end
+  ensure
+    model.set_dataset(original) if original
+  end
+
   it 'binds the original untouched queued occurrence with one conditional update' do
     original = described_class.create(task_values.merge(idempotency_key: 'ordinary-occurrence'))
     expected = task_snapshot(task: original)

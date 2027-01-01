@@ -2,7 +2,7 @@
 
 Persistent database storage for the [LegionIO](https://github.com/LegionIO/LegionIO) async job engine and AI coding assistant platform. Provides database connectivity via the [Sequel ORM](https://sequel.jeremyevans.net/), numbered schema migrations, Sequel models for the full LegionIO control plane, and a parallel local SQLite database for on-node agentic cognitive state.
 
-**Version** 1.11.27 | **Ruby** >= 3.4 | **License** Apache-2.0
+**Version** 1.11.28 | **Ruby** >= 3.4 | **License** Apache-2.0
 
 ---
 
@@ -413,6 +413,8 @@ changed. `:unavailable` means required schema, adapter or supplied evidence cann
 support the operation. Database errors propagate. No fallback write or retry occurs.
 Filtered/projected dataset sources that cannot witness the complete physical set
 are unavailable rather than silently excluding inactive rows or retained statuses.
+From 1.11.28, native simple owning-table checks also reject a derived subquery
+disguised behind the ordinary table alias; metadata for that alias is insufficient.
 If a normal integer-model read has already quantized legacy fractional storage,
 its inexact snapshot fails the SQL guard; Data never rounds the stored field or
 reconstructs missing precision. A genuine precision-preserving native scalar can

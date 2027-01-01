@@ -285,8 +285,15 @@ module Legion
 
           def bound_source_supported?(source, **)
             constrained = %i[where having group order limit offset join select distinct with compounds sql]
-            constrained.none? { |option| source.opts[option] } &&
-              [nil, :default].include?(source.opts[:server]) && source.opts[:from]&.length == 1
+            return false unless constrained.none? { |option| source.opts[option] }
+            return false unless [nil, :default].include?(source.opts[:server]) && source.opts[:from]&.length == 1
+
+            physical = source.first_source_table
+            case physical
+            when Symbol, Sequel::SQL::Identifier, Sequel::SQL::QualifiedIdentifier
+              physical == source.first_source_alias
+            else false
+            end
           end
 
           def bound_update_parent?(task, parent, **)

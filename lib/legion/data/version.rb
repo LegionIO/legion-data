@@ -2,6 +2,6 @@
 
 module Legion
   module Data
-    VERSION = '1.11.27'
+    VERSION = '1.11.28'
   end
 end

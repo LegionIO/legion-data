@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.28] - 2027-01-01
+
+### Fixed
+- Require a direct physical owning-table source, checked through public Sequel source primitives, for bound graph guards. Reject aliased derived subqueries that hide inactive members before Task creation or advancement; preserve ordinary direct table and identifier datasets.
+
 ## [1.11.27] - 2027-01-01
 
 ### Added
