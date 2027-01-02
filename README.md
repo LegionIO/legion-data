@@ -448,6 +448,19 @@ The native Tasker read contracts return plain data on the receiving model's own
 database, preserving injected named model namespaces:
 
 - `Function.runner_function(runner_class:, function:, **)` returns a routing row or nil.
+- `Function.active_runner_function(runner_class:, function:, **)` returns
+  `{ function_id: Integer, runner_id: Integer, namespace: String }` only when exactly
+  one visible Function matches the registered runner namespace and function name
+  and its Function, Runner and Extension are all active. Missing, nil/empty inputs
+  and ambiguous active matches return `nil`; database errors propagate. Inputs use
+  their string representation, as in `runner_function`, whose behavior is unchanged.
+  Optional `tenant_id:` restricts all three rows to that tenant; explicit `nil`
+  requires NULL tenant IDs on all three. Omission preserves database visibility/RLS
+  and refuses duplicates across visible tenants. Extra keyword context is ignored.
+  Use `result[:function_id]` for a construct manifest's exact registered Function ID
+  and refuse construction when the result is nil. This read asserts current state,
+  not authorization for later execution. It returns a plain Hash, requires no
+  external database handle, and is always available without a feature gate.
 - `Relationship.task_targets(trigger_id:, **)` returns ordered active remote targets.
 - `Task.delayed_with_targets(**)` returns the existing delayed-task routing projection.
 - `Task.pending_delayed(now:, limit:, default_delay:, stopped_parent_statuses:, **)`
