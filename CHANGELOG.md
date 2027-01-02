@@ -1,5 +1,10 @@
 # Legion::Data Changelog
 
+## [1.11.30] - 2027-01-01
+
+### Added
+- Add `Function.active_runner_function` returning a plain routing Hash only for exactly one active Function/Runner/Extension match. Refuse missing and ambiguous matches, support explicit tenant scope across all three rows, and preserve the legacy `runner_function` contract. Always available without a feature gate or schema change.
+
 ## [1.11.29] - 2026-12-31
 
 ### Added
